@@ -1,0 +1,846 @@
+# INCREMENTAL APPEND PROMPT — DB SKILLS PRIVATE AI & DOCUMENT INTELLIGENCE PLATFORM
+
+## OBJECTIVE
+
+Enhance the existing DB Skills Private AI and Document Intelligence Platform by incorporating the additional requirements, implementation details, testing standards and deliverables below.
+
+This is an **incremental enhancement of the existing project**, not a request to recreate it.
+
+The existing DB Skills Private AI specification, architectural decisions, working application, codebase, design system and previously agreed functionality remain the source of truth.
+
+Act as the Chief Solution Officer, Principal Architect, Product Owner, Security Architect and Engineering Lead responsible for closing the gaps between the existing implementation and the more comprehensive DB Skills case-study requirements.
+
+## 1. IMPORTANT IMPLEMENTATION INSTRUCTIONS
+
+Before making changes:
+
+1. Inspect the existing application, source code, database schema, APIs, screens, components, generated files and available test results.
+2. Identify which requirements below are already implemented, partially implemented, missing, blocked or not tested.
+3. Reuse existing working components, APIs, schema, styling, services and architecture.
+4. Do not recreate working functionality, introduce duplicate screens or duplicate navigation modules.
+5. Do not remove existing records, reset the application unnecessarily or overwrite working deliverables.
+6. Preserve the existing light operational workspace, slate colour palette, typography, design language and navigation structure.
+7. Do not change the agreed dual-runtime strategy:
+   - Live application: React, TypeScript, Node.js, Express, SQLite and Tesseract.js.
+   - Offline production bundle: React, FastAPI, PostgreSQL, background workers, local OCR and local model infrastructure.
+8. Maintain strict local/offline operation as the production default. Gemini experimentation remains optional and synthetic-data-only.
+9. If a feature already exists, verify it rather than implementing another version.
+10. For every gap, implement the smallest coherent change that closes it.
+
+Do not stop after producing a gap analysis. Implement the feasible missing functionality, execute tests, generate the additional deliverables and report honestly what could not be completed.
+
+Do not claim that a feature is implemented or tested merely because code, a screen or documentation has been generated.
+
+---
+
+## 2. EXACT 26-COLUMN EXCEL CONTRACT
+
+Verify the internal data model and all export functionality against the following exact business-facing Excel contract.
+
+The primary worksheet must contain exactly these 26 column names, in exactly this order:
+
+1. Sr No
+2. Location
+3. NAME
+4. Aadhaar no
+5. Date of Birth
+6. Gender
+7. Religion
+8. Vulnerability
+9. Annual Income
+10. Educational Qualification
+11. Contact no of Trainee
+12. Assessment Date
+13. DL No
+14. DL Type
+15. LICENSE EXPIRY DATE
+16. No. Of Dependent Family Members
+17. Owner / Driver
+18. ABHA no
+19. Job Role
+20. Job code
+21. Email Address of Trainee
+22. You Tube
+23. Facebook
+24. Instagram
+25. eKYC Status
+26. eKYC Remarks
+
+Requirements:
+
+- Preserve the exact names, spelling, capitalisation and order.
+- Exactly 50 data rows must be present in the initial sample workbook.
+- Do not add audit, confidence, processing or internal metadata columns to this primary sheet.
+- Internal database names may remain different, provided the mapping is correct.
+- Job Role and Job code must always contain `NA`.
+- Aadhaar values must be masked in ordinary exported views, showing only the last four digits.
+- ABHA must also be handled as sensitive information and must not be exposed unnecessarily.
+- Dates must use consistent date formats.
+- Annual Income must be numeric INR.
+- Include filters, a frozen header row, appropriate widths and data validation where applicable.
+- Use conditional formatting for the three eKYC statuses and licence expiry alerts.
+- Additional Summary, Audit and Confidence worksheets may be included without modifying the primary worksheet.
+
+Implement an automated export test that opens the actual generated workbook and verifies:
+
+- Exactly 26 columns.
+- Exact header labels.
+- Exact header order.
+- Exactly 50 data rows.
+- Correct mapping of every internal field.
+- `NA` for both job fields.
+- Masking of sensitive identifiers.
+- No additional primary-sheet columns.
+
+---
+
+## 3. SYNTHETIC DATA INTEGRITY AND GROUND-TRUTH ISOLATION
+
+Strengthen the sample data and test architecture.
+
+Create or verify exactly 50 reproducible synthetic trainee records and their corresponding fabricated document sets.
+
+Every trainee packet should include:
+
+- Refresher form.
+- Synthetic Aadhaar-style document.
+- Synthetic driving-licence-style document.
+- Optional synthetic ABHA field or document.
+- Optional contact and social-profile fields.
+
+All fabricated identity documents must contain a prominent visible watermark:
+
+**SYNTHETIC — NOT A REAL IDENTITY DOCUMENT**
+
+The documents must never resemble an invitation to use real government identity data.
+
+Use only fictional identifiers and synthetic records. Do not contact UIDAI, ABHA, DigiLocker, Parivahan or any government identity-verification endpoint.
+
+### Ground-truth separation
+
+Implement or verify three distinct layers:
+
+1. Synthetic document generator.
+2. OCR and extraction pipeline.
+3. Independent ground-truth evaluation harness.
+
+The extraction pipeline must never read the ground-truth dataset.
+
+Ground truth must be generated independently, frozen and versioned before OCR execution. It may only be accessed by the evaluation harness after extraction.
+
+Create a fixture manifest containing:
+
+- Synthetic form ID.
+- Source document IDs.
+- File names and hashes.
+- Document type.
+- Scan-quality category.
+- Ground-truth record reference.
+- Injected error or defect category.
+- Expected validation outcome.
+
+Keep source document identifiers separate from identity-number values.
+
+Include varied samples covering:
+
+- Printed and handwritten forms.
+- Rotation and skew.
+- Blur and low resolution.
+- Uneven lighting and shadows.
+- Noise and compression artefacts.
+- Stamps near text.
+- Missing fields and missing documents.
+- Conflicting names and dates.
+- Duplicate documents and identifiers.
+- Invalid synthetic checksums and formats.
+- OCR confusion such as 0/O, 1/I, 5/S and 8/B.
+- High-confidence OCR results that nevertheless fail deterministic validation.
+
+Ensure that the dataset contains Verified, Pending review and Failed outcomes.
+
+### Location and workload consistency
+
+The case brief contains both a 50-form single-centre batch requirement and a wider multi-centre operating scenario.
+
+Resolve this consistently:
+
+- The principal 50-form benchmark batch should represent one selected training centre.
+- Maintain a configurable master list of 50 synthetic Indian location/centre labels as requested by the case brief.
+- Use the additional centre fixtures or a separate demonstration dataset to demonstrate centre-level filtering, access isolation and multi-centre analytics.
+- Do not silently imply that one 50-form single-centre batch represents 50 different centres.
+- Explain the selected dataset distribution in the README and benchmark report.
+
+Select a completed Monday–Friday assessment/training week in the past relative to execution. Record its exact dates in the README and use internally consistent sample dates throughout the dataset.
+
+---
+
+## 4. COMPLETE FIELD VALIDATION AND BUSINESS RULES
+
+Verify that all 26 fields have appropriate deterministic validation and a versioned master-data configuration.
+
+Implement the following where missing:
+
+| Field | Required behaviour |
+|---|---|
+| NAME | Preserve source spelling; compare documents and flag differences without automatic correction |
+| Aadhaar no | 12 digits and Verhoeff check on synthetic fixtures only |
+| Date of Birth | Valid date and cross-document consistency |
+| Gender | Configured allowed values |
+| Religion | Configured allowed values; never infer |
+| Vulnerability | Configured categories; never infer |
+| Annual Income | Numeric INR with configurable plausible limits |
+| Educational Qualification | Configured allowed values |
+| Contact no of Trainee | Ten digits, starting 6–9 |
+| Assessment Date | Valid, not in future and within configured training week |
+| DL No | Configurable Indian licence format/reference validation |
+| DL Type | Versioned configurable licence-class catalogue |
+| LICENSE EXPIRY DATE | Compare with assessment date and flag expired/near-expiry |
+| No. Of Dependent Family Members | Whole number within configurable plausible range |
+| Owner / Driver | Owner or Driver |
+| ABHA no | Optional; 14-digit format validation only if populated |
+| Job Role | Always NA |
+| Job code | Always NA |
+| Email Address of Trainee | Optional email validation |
+| You Tube | Optional handle or URL validation |
+| Facebook | Optional handle or URL validation |
+| Instagram | Optional handle or URL validation |
+| eKYC Status | Verified, Pending review or Failed |
+| eKYC Remarks | Explain exceptions in plain language |
+
+Configure the allowed lists for gender, religion, vulnerability, education and DL classes. Version these lists and document the source and update process.
+
+Do not infer religion, vulnerability, education, identity, age or other personal attributes from a name or other unrelated information.
+
+Licence age/class rules must use a documented configurable reference catalogue. Do not claim an incomplete example list is the definitive legal catalogue.
+
+### eKYC status semantics
+
+Display this distinction prominently in the product and documentation:
+
+`Verified` means that the configured synthetic document-consistency and deterministic validation checks passed.
+
+It does **not** mean Aadhaar, ABHA or any government database authenticated the person's identity.
+
+Implement these rules:
+
+- Verified: required synthetic documents and mandatory fields are available, configured checks pass and no unresolved critical exception remains.
+- Pending review: missing, ambiguous, unreadable, low-confidence or conflicting information requires a human decision.
+- Failed: a configured critical validation failure is conclusively established or a reviewer confirms the failure.
+
+Licence expiry is a separate credential/eligibility finding, not evidence of identity fraud.
+
+A licence expiring within 90 days must be explicitly flagged. Expired-licence treatment must follow a configurable business policy that documents whether the overall record becomes Failed or Pending review.
+
+---
+
+## 5. DOCUMENT PROVENANCE AND PROCESSING QUALITY
+
+Enhance the document pipeline to record provenance and quality metadata.
+
+For every uploaded or generated source file, record:
+
+- Unique source ID.
+- Original file name.
+- File type and size.
+- File hash.
+- Batch and centre ID.
+- Upload timestamp.
+- Document classification.
+- Processing status.
+- Page count.
+- OCR engine and version.
+- Preprocessing profile/version.
+
+For each extracted field, preserve:
+
+- Original OCR value.
+- Normalised value.
+- Accepted value.
+- Source document ID.
+- Source page.
+- OCR bounding box or region coordinates where supported.
+- OCR confidence.
+- Extraction confidence.
+- Validation outcome.
+- Processing engine/version.
+- Reviewer correction reference, where applicable.
+
+Keep raw OCR results, normalised results and accepted business values separate.
+
+Implement or document:
+
+- File type and size checks.
+- Page rendering and orientation correction.
+- Deskewing, denoising and contrast enhancement.
+- Blur and scan-quality scoring.
+- Document classification.
+- Layout and field-region extraction.
+- OCR with confidence and coordinates.
+- Reprocessing using an alternative preprocessing profile or OCR engine.
+- File integrity and duplicate hashing.
+- Malware scanning where available.
+
+Do not silently replace an original source file or original extraction.
+
+---
+
+## 6. OCR ACCURACY AND EVALUATION METHODOLOGY
+
+Strengthen the current OCR Accuracy and Ground Truth Lab.
+
+Report actual measured metrics against the isolated ground-truth dataset:
+
+- Character Error Rate (CER).
+- Word Error Rate (WER).
+- Field-level exact-match accuracy.
+- Precision, recall and F1 where meaningful.
+- Document classification accuracy.
+- Exception detection precision, recall and F1.
+- False acceptance rate.
+- False rejection rate.
+- Human reviewer correction rate.
+- Per-form processing time.
+- Batch throughput.
+
+Break results down by:
+
+- Printed versus handwritten.
+- Form versus Aadhaar-style versus DL-style document.
+- Clean, moderate and poor scan quality.
+- Critical versus non-critical fields.
+- Missing, blank and optional fields.
+
+Document denominators and how optional or blank ground-truth fields are scored. Missing values must not receive an artificially favourable score.
+
+Clearly distinguish:
+
+1. OCR confidence.
+2. Field extraction confidence.
+3. Document classification confidence.
+4. Deterministic validation status.
+5. Cross-document consistency.
+6. Empirical accuracy measured against ground truth.
+
+Use configurable starting confidence bands:
+
+- High: 95% and above.
+- Medium: 80% to below 95%.
+- Low: below 80%.
+
+These thresholds are not empirical accuracy claims. Calibrate them using actual benchmark results where the data supports it.
+
+A failed deterministic rule or material cross-document conflict must not be overridden by high OCR confidence.
+
+Never fabricate metrics or claim benchmark improvements without executed evidence.
+
+---
+
+## 7. HUMAN REVIEW AND CENTRE-LEVEL ACCESS CONTROL
+
+Enhance the Human-in-the-Loop review functionality.
+
+Implement or verify these roles:
+
+- Centre Operator.
+- Reviewer.
+- Centre Manager.
+- Central Administrator.
+- Auditor.
+
+Apply least-privilege access and centre-level record isolation.
+
+The reviewer must be able to:
+
+- View the source document/page.
+- Inspect the extracted value and OCR snippet.
+- See bounding-box provenance where available.
+- Compare the form, Aadhaar-style document and DL-style document.
+- View the different confidence values.
+- Understand the validation failure and recommended action.
+- Correct a field.
+- Approve a value.
+- Reject a value or document.
+- Request reprocessing.
+- Mark a field not applicable where permitted.
+- Enter a review note.
+
+Every decision must retain:
+
+- Original OCR value.
+- Corrected value.
+- Reviewer identifier.
+- Timestamp.
+- Reason.
+- Before/after audit record.
+- Dependent validation results.
+
+After correction, automatically rerun the affected validation and cross-document checks, recalculate status and make the updated results available to the Excel and exception exporters.
+
+An ordinary centre operator or reviewer must not be able to access another centre's information unless explicitly authorised.
+
+Add tests proving that centre-level permissions are enforced by backend APIs, not merely by hiding UI elements.
+
+---
+
+## 8. PRIVATE AI — REQUIRED 15-QUESTION EVALUATION
+
+Retain the existing SQL + RAG implementation and strengthen its evaluation framework.
+
+The system must use:
+
+- SQL for counts, sums, averages, filters, status queries and date calculations.
+- Semantic retrieval for SOPs, circulars, guidelines and document context.
+- Hybrid retrieval when a question needs both structured facts and document context.
+
+Do not use semantic vector retrieval to calculate exact operational counts.
+
+Do not allow unrestricted LLM-generated SQL.
+
+Use allowlisted query functions or validated, parameterised SQL templates with centre/role scoping.
+
+Implement and execute these 15 benchmark questions:
+
+1. How many trainees are registered at each training centre?
+2. How many trainees have licences expiring within the next 90 days?
+3. Which trainees have expired licences?
+4. Which forms failed eKYC, and why?
+5. How many forms are pending human verification?
+6. Which location has the highest number of incomplete documents?
+7. How many trainees have completed verification?
+8. What is the average reported annual income by location?
+9. Which trainees have missing driving licence documents?
+10. Which records have conflicting dates of birth?
+11. Compare two training centres on document completeness.
+12. How many trainees have missing or invalid contact numbers?
+13. Which records have duplicate document identifiers?
+14. What percentage of the 50 forms passed configured checks?
+15. Show all unresolved exceptions for a particular training centre.
+
+For every benchmark, record:
+
+- Independently calculated expected answer.
+- Actual answer returned by the application.
+- SQL query function or retrieval operation.
+- Supporting record IDs.
+- Document/page references where relevant.
+- Centre and role permissions applied.
+- Pass/fail result.
+- Mismatch explanation.
+
+Create a downloadable RAG Evaluation Report.
+
+The application must show whether an answer is a computed database result, a semantic document answer or a hybrid answer. Include supporting evidence and explain when the available data cannot answer a question.
+
+Retrieved document content must be treated as untrusted input. Implement prompt-injection safeguards and access-control checks before answer generation.
+
+Do not simply display 15 static example answers. Execute the actual questions against the seeded application database.
+
+---
+
+## 9. OFFLINE SECURITY AND GEMINI EXPERIMENT SAFEGUARDS
+
+Strengthen the current offline security implementation.
+
+Production must default to:
+
+- Local OCR.
+- Locally hosted LLM.
+- Local embeddings.
+- Local vector retrieval.
+- Local relational database.
+- Private document storage.
+- No external model or document API calls.
+- No runtime model downloads.
+- No external analytics or telemetry unless approved.
+
+Add or document:
+
+- Default-deny outbound network egress.
+- Network segmentation and firewall controls.
+- Docker network policies.
+- Offline dependency and model installation.
+- Controlled package/model update process.
+- Encrypted storage and internal TLS where applicable.
+- Secret management and key rotation.
+- Access logging and export auditing.
+- Data retention and secure deletion.
+- Backup and restore procedures.
+- Incident response and escalation.
+- Software bill of materials where feasible.
+- Vulnerability and patch management.
+
+Distinguish clearly between a private LAN, an internet-disconnected deployment and a physically air-gapped deployment.
+
+### Gemini Experiment Mode
+
+Strengthen the existing optional Gemini Experiment Mode with these requirements:
+
+- Feature flag disabled by default.
+- Production Docker configuration must refuse external calls.
+- Explicit warning before each external experiment.
+- User must affirmatively authorise the operation.
+- Only fabricated, visibly watermarked synthetic test documents may be sent.
+- No real or production trainee records may ever be transmitted.
+- API keys must remain server-side in environment/secret configuration.
+- Log experiment fixture ID, model/version, prompt version, timestamp, result and cost/latency where available.
+- Clearly label experiment results as external and non-production.
+- Provide a test proving that the production profile refuses Gemini calls.
+
+Create runnable `OFFLINE_TEST.md` evidence covering local OCR, extraction, validation, Excel generation, local SQL/RAG and blocked external connectivity, to the extent the environment permits.
+
+Do not claim physically air-gapped operation unless it has actually been demonstrated.
+
+---
+
+## 10. PRODUCTION ARCHITECTURE AND API CONTRACT PARITY
+
+Strengthen the separate FastAPI/PostgreSQL production bundle.
+
+Verify that it includes functional implementations or explicit, documented interfaces for:
+
+1. Intake and batch API.
+2. Document storage and metadata.
+3. OCR and document-processing worker.
+4. Extraction and schema validation.
+5. Cross-document rules engine.
+6. Duplicate detection.
+7. Human-review and audit API.
+8. Excel and exception-report generation.
+9. Structured query service.
+10. Embedding/indexing service.
+11. RAG retrieval and answer service.
+12. Authentication, RBAC and centre ACLs.
+13. Monitoring, backup and retention services.
+
+Maintain shared, versioned contracts between the Node/SQLite and FastAPI/PostgreSQL implementations for:
+
+- 26-field trainee record.
+- Document metadata.
+- Field extraction result.
+- Confidence and validation result.
+- Exception record.
+- Human correction and audit event.
+- Batch/job status.
+- Export request.
+- RAG response and citations.
+
+Choose one initial vector implementation. PostgreSQL/pgvector is a reasonable default because PostgreSQL is already part of the production architecture; retain Qdrant only if a demonstrated requirement justifies the additional service.
+
+Create parity tests that compare the two runtime implementations against the same synthetic fixtures. Document unavoidable differences.
+
+The Docker/FastAPI bundle must include Dockerfiles, Compose configuration, `.env.example`, persistent volumes, health checks, migrations, seed instructions, API documentation, backup/restore instructions and offline deployment guidance.
+
+If Docker or GPU execution is not available in the current environment, still implement the bundle and execute all feasible tests without falsely claiming full deployment validation.
+
+---
+
+## 11. SCALING, PERFORMANCE AND HARDWARE EVALUATION
+
+Use the following operating assumptions:
+
+| Measure | Target |
+|---|---:|
+| Initial sample batch | 50 forms |
+| Normal daily trainees per centre | 30 |
+| Test-day forms per centre | 50 |
+| Number of centres | 10 |
+| Peak daily volume | 500 forms |
+| Training days per week | 5 |
+| Normal weekly volume across centres | 1,500 forms |
+| Peak rate over 8 hours | Approximately 63 forms/hour |
+| Initial concurrent users | 10–20 |
+
+If the environment supports load testing, execute actual tests at:
+
+- 50 forms.
+- 100 forms.
+- 250 forms.
+- 500 forms.
+
+Measure:
+
+- Total batch duration.
+- Average and percentile processing time per form.
+- Throughput.
+- Queue wait time.
+- Failed and retried jobs.
+- Worker concurrency.
+- CPU, RAM and GPU consumption where available.
+- Database latency.
+- Model response time where applicable.
+
+Create a hardware sizing report covering:
+
+- Minimum POC configuration.
+- Recommended pilot configuration.
+- Production configuration for 500 forms/day.
+- CPU, RAM and GPU VRAM.
+- Storage and backup.
+- Estimated model and document footprint.
+- Single-server versus distributed worker design.
+- Capacity bottlenecks and upgrade path.
+
+If 500-form execution is unavailable, provide the largest actual test result and separately label the 500-form scenario as a projection.
+
+Do not convert a theoretical calculation into a measured benchmark.
+
+---
+
+## 12. COST PER FORM AND COMMERCIAL OPERATING MODEL
+
+Strengthen the existing cost-per-form calculation into a transparent TCO model.
+
+Include:
+
+- Hardware purchase and depreciation/amortisation.
+- Electricity.
+- Storage and backup.
+- Software licensing.
+- Maintenance and support.
+- Infrastructure and DevOps effort.
+- Human review time.
+- Per-form processing overhead.
+- Optional commercial API experimentation, separately identified.
+
+Report prototype and projected production cost per form.
+
+Show fixed costs separately from variable costs. State workload, utilisation, asset lifespan, staffing and electricity assumptions.
+
+Include scenarios for normal centre volume and peak 500-form/day volume.
+
+Do not describe open-source software as zero-cost to operate.
+
+---
+
+## 13. REGULATORY READINESS AND COMPLIANCE EVIDENCE
+
+Strengthen the existing compliance matrix into an evidence-based compliance pack.
+
+Verify current official primary sources at execution time for:
+
+- Digital Personal Data Protection Act, 2023 and applicable DPDP Rules.
+- CERT-In Directions, including relevant amendments and clarifications.
+- Aadhaar Act, 2016 and applicable UIDAI rules/guidance.
+- ISO/IEC 27001:2022.
+- Applicable MeitY guidance and government-client requirements.
+
+For each requirement record:
+
+1. Official source.
+2. Source version/date.
+3. Relevant clause or section.
+4. Applicability assumptions.
+5. Product control.
+6. Operational policy or process.
+7. Evidence/artifact.
+8. Responsible owner.
+9. Remaining gap.
+10. Last-checked date.
+
+Specifically assess:
+
+- Data minimisation and purpose limitation.
+- Lawful basis and notice requirements where applicable.
+- Consent requirements where applicable.
+- Retention and deletion.
+- Data principal rights and requests.
+- Vendor and processor management.
+- Data breach response.
+- Access control and reviews.
+- Logging and incident escalation.
+- Encryption and backups.
+- Risk assessment.
+- Secure development and change management.
+
+For CERT-In, verify the current precise scope and timelines, including the referenced six-hour incident-reporting and 180-day log-retention provisions. Do not incorrectly state that every provision applies universally without analysing its scope.
+
+For Aadhaar, distinguish number-format/checksum validation from lawful authentication. Do not imply that the prototype has official UIDAI verification.
+
+Do not claim ISO certification, MeitY empanelment or government approval. Identify independent audit, legal review and formal assessments still required.
+
+Produce a compliance evidence matrix and gap register.
+
+---
+
+## 14. DEVOPS, SUPPORT AND OPERATIONAL READINESS
+
+Strengthen production operations documentation.
+
+Cover:
+
+- Versioned releases.
+- Reproducible builds.
+- Offline dependency/model transfers.
+- Configuration management.
+- Database migrations.
+- Health checks.
+- Monitoring and alerting.
+- Local structured logs.
+- Backup and restore.
+- Disaster recovery.
+- Incident response.
+- Vulnerability and patch management.
+- Change approval and rollback.
+- Support and escalation procedures.
+
+Document backup assumptions, recovery point objective (RPO), recovery time objective (RTO), restore tests and operational runbooks.
+
+Use Prometheus and Grafana where suitable.
+
+Explain how operational practices can mature towards ITIL 4, ISO/IEC 20000-1 or CMMI without claiming certification merely because processes are documented.
+
+---
+
+## 15. CSO TEAM LEADERSHIP AND DELIVERY ROADMAP
+
+Add a practical team and delivery plan for a CSO leading three interns.
+
+**Intern 1 — OCR and Document Intelligence**
+- Synthetic document fixtures.
+- Preprocessing.
+- OCR benchmarking.
+- Field extraction.
+- Handwriting and scan-quality evaluation.
+
+**Intern 2 — Python Backend and Data Engineering**
+- FastAPI.
+- PostgreSQL.
+- Validation rules.
+- Background jobs.
+- Excel and exception reports.
+- SQL/RAG integration.
+
+**Intern 3 — DevOps and AI Infrastructure**
+- Docker and Linux.
+- Local models.
+- Offline deployment.
+- Hardware benchmarking.
+- Monitoring.
+- Backup and deployment automation.
+
+**CSO accountability**
+- Architecture and technical decisions.
+- Product prioritisation.
+- Acceptance criteria.
+- Security and privacy.
+- Integration and quality.
+- Delivery management.
+- Stakeholder alignment.
+- Coaching and technical reviews.
+
+Add a first-90-days plan covering:
+
+- Days 1–15: requirements, architecture, sample fixtures, ground truth and OCR baseline.
+- Days 16–30: intake, OCR, extraction and validation.
+- Days 31–45: 50-form processing, accuracy measurement and duplicate detection.
+- Days 46–60: human review, audit, Excel and exceptions.
+- Days 61–75: SQL/RAG, permissions and citations.
+- Days 76–90: integration, offline testing, performance, POC and leadership demonstration.
+
+Also map the 12-month roadmap:
+
+- Month 3: offline POC.
+- Month 9: functional MVP across document intelligence, Excel/reporting, knowledge retrieval and private chat.
+- Month 12: GTM readiness, operational documentation, security evidence, performance sizing and client deployment readiness.
+
+Avoid overbuilding future roadmap functionality before proving the core 50-form workflow.
+
+---
+
+## 16. FINAL DELIVERABLE AND TRACEABILITY CHECK
+
+Extend the current deliverables hub and traceability matrix to cover the additional requirements.
+
+Ensure the project contains, where feasible:
+
+1. Working live-preview application source.
+2. FastAPI/PostgreSQL offline production bundle.
+3. Fifty synthetic document sets.
+4. Separate ground-truth dataset.
+5. Dataset manifest.
+6. Exact 26-column Excel workbook.
+7. Exception report.
+8. OCR accuracy report.
+9. RAG evaluation report with 15 questions.
+10. One-page workflow diagram.
+11. Maximum two-page CSO Approach Note.
+12. Offline test pack and evidence.
+13. 50/100/250/500 scaling benchmark or clearly labelled projections.
+14. Hardware sizing report.
+15. Cost-per-form and TCO analysis.
+16. Regulatory compliance matrix and gap register.
+17. API/schema documentation and architecture decision records.
+18. Backup/restore and operational runbooks.
+19. First-90-days and 12-month roadmap.
+20. Timed 2–5 minute demo script.
+21. Interview preparation pack.
+22. Requirements traceability matrix.
+
+Map every requirement to an implementation module, test, evidence artifact and status.
+
+Use these completion labels:
+
+- Implemented and tested.
+- Implemented but not tested.
+- Partially implemented.
+- Not implemented.
+- Blocked by environment or external dependency.
+
+Prioritise the following five demonstration areas:
+
+1. Actual 50-form processing with independently isolated ground truth.
+2. Functional SQL + RAG with record/document references.
+3. Human correction with audit history and revalidation.
+4. Offline operation with actual network restrictions/evidence where available.
+5. Credible 500-form/day scaling supported by measured results or explicitly labelled projections.
+
+Align the traceability matrix with the case-study 100-point evaluation:
+
+| Evaluation area | Points |
+|---|---:|
+| OCR accuracy | 10 |
+| Data extraction and structured output | 12 |
+| RAG and question answering | 20 |
+| Backend and architecture | 10 |
+| Offline deployment and security | 10 |
+| DevOps and IT operations | 10 |
+| Product management | 10 |
+| Government and regulatory readiness | 10 |
+| Code quality and documentation | 8 |
+| Total | 100 |
+
+RAG + SQL receives the highest single allocation, so ensure its implementation and evidence are particularly strong.
+
+---
+
+## 17. FINAL EXECUTION AND REPORTING INSTRUCTIONS
+
+Execute the enhancements in the following order:
+
+1. Inspect and map the existing implementation.
+2. Generate a gap analysis against this incremental prompt.
+3. Resolve schema and requirement inconsistencies without changing working product decisions.
+4. Implement missing field validations, dataset safeguards and export tests.
+5. Implement or complete document provenance and human-review controls.
+6. Complete the 15-question SQL/RAG evaluation.
+7. Strengthen offline security and Gemini production safeguards.
+8. Complete the FastAPI production contract and parity checks.
+9. Execute feasible performance and security tests.
+10. Generate the additional CSO, regulatory, scaling and commercial deliverables.
+11. Run regression tests on existing functionality.
+12. Package the updated project and deliverables.
+
+At the end, provide:
+
+- What was already implemented and retained.
+- What was newly added.
+- What was improved.
+- What was actually tested and the results.
+- What remains incomplete or blocked.
+- Any schema or architecture decisions made.
+- Links to all generated deliverables.
+- Exact instructions to run and test the updated application.
+
+**Do not replace a functioning implementation with a new mockup or a duplicate architecture. Do not sacrifice working functionality to add documentation. Do not invent results or claim regulatory compliance.**
+
+The final result should demonstrate a coherent, measurable, privacy-first DB Skills Private AI platform and the architecture, engineering judgement, commercial ownership and operational maturity expected from a Chief Solution Officer.

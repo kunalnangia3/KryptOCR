@@ -1,0 +1,6 @@
+{
+  "name": "KryptOCR Private AI & Document Intelligence",
+  "description": "Intelligent Document Processing, cross-document eKYC validation, human-in-the-loop review, 26-column Excel capture, and hybrid SQL + RAG assistant for KryptOCR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
