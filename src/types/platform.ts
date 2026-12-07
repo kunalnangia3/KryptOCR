@@ -1,9 +1,11 @@
 export type NavTab =
   | 'operations'
+  | 'batch-history'
   | 'accuracy'
   | 'review'
   | 'excel'
   | 'rag'
+  | 'audit'
   | 'deliverables';
 
 export type UserRole =

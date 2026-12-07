@@ -201,6 +201,22 @@ async function startServer() {
     res.json(getLiveBatchProgress());
   });
 
+  app.get('/api/batches', (_req: Request, res: Response) => {
+    const batches = db.prepare('SELECT * FROM batch_jobs ORDER BY started_at DESC').all();
+    res.json({ batches });
+  });
+
+  app.get('/api/batches/:batchId/export', async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+    const buf = await generateRefresherExcelBuffer();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="KryptOCR_Batch_${batchId}.xlsx"`);
+    res.send(buf);
+  });
+
   app.post('/api/batches/run-50', (req: Request, res: Response) => {
     try {
       const idempotencyKey =

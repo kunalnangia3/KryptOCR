@@ -5,11 +5,14 @@ import {
   CheckSquare,
   Download,
   FileSpreadsheet,
+  History,
   Layers,
   MessageSquare,
 } from 'lucide-react';
 import { AccuracyLabView } from './components/AccuracyLabView';
 import { ArchitectureDeliverablesView } from './components/ArchitectureDeliverablesView';
+import { AuditTrailView } from './components/AuditTrailView';
+import { BatchHistoryView } from './components/BatchHistoryView';
 import { BatchOpsView } from './components/BatchOpsView';
 import { ExcelExceptionsView } from './components/ExcelExceptionsView';
 import { HumanReviewView } from './components/HumanReviewView';
@@ -172,10 +175,12 @@ export default function App() {
 
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'operations', label: 'Batch Operations', icon: <Activity className="w-4 h-4" /> },
+    { id: 'batch-history', label: 'Batch History', icon: <History className="w-4 h-4" /> },
     { id: 'accuracy', label: 'Ground-Truth Accuracy', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'review', label: 'Human Review Queue', icon: <CheckSquare className="w-4 h-4" /> },
     { id: 'excel', label: '26-Col Excel & Exceptions', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { id: 'rag', label: 'Private AI (RAG + SQL)', icon: <MessageSquare className="w-4 h-4" /> },
+    { id: 'audit', label: 'Audit Trail & Compliance', icon: <Layers className="w-4 h-4" /> },
     { id: 'deliverables', label: 'Architecture & Deliverables', icon: <Layers className="w-4 h-4" /> },
   ];
 
@@ -308,6 +313,7 @@ export default function App() {
               validationPolicy={validationPolicy}
             />
           )}
+          {activeTab === 'batch-history' && <BatchHistoryView />}
           {activeTab === 'accuracy' && <AccuracyLabView hasData={trainees.length > 0} />}
           {activeTab === 'review' && (
             <HumanReviewView
@@ -327,6 +333,7 @@ export default function App() {
               mandatoryQuestions={mandatoryQuestions}
             />
           )}
+          {activeTab === 'audit' && <AuditTrailView />}
           {activeTab === 'deliverables' && <ArchitectureDeliverablesView />}
         </main>
       </div>

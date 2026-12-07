@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw, Flame } from 'lucide-react';
 import { AccuracyReportData } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
@@ -37,6 +37,40 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
       </div>
     );
   }
+
+  // Compute field error heatmap across perRecordMetrics
+  const fieldErrorCounts: Record<string, number> = {};
+  const totalRecs = report.perRecordMetrics.length || 1;
+  for (const r of report.perRecordMetrics) {
+    for (const f of r.mismatchedFields) {
+      fieldErrorCounts[f] = (fieldErrorCounts[f] || 0) + 1;
+    }
+  }
+  const allEvalFields = [
+    'location',
+    'name',
+    'aadhaar_masked',
+    'dob',
+    'gender',
+    'religion',
+    'vulnerability',
+    'annual_income',
+    'education',
+    'contact_no',
+    'assessment_date',
+    'dl_no',
+    'dl_type',
+    'license_expiry_date',
+    'dependents',
+    'owner_driver',
+  ];
+  const fieldHeatmapData = allEvalFields
+    .map((field) => {
+      const errCount = fieldErrorCounts[field] || 0;
+      const errorRate = Math.round((errCount / totalRecs) * 1000) / 10;
+      return { field, errCount, errorRate };
+    })
+    .sort((a, b) => b.errorRate - a.errorRate);
 
   return (
     <div className="space-y-6">
@@ -106,6 +140,68 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
           <div className="mt-1 text-xs text-slate-500">
             FAR {report.falseAcceptanceRatePct}% · FRR {report.falseRejectionRatePct}% · HITL {report.humanCorrectionRatePct}%
           </div>
+        </div>
+      </div>
+
+      {/* Visual Field Error & Pending Review Heatmap Overlay */}
+      <div className="bg-white border border-slate-200 p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Flame className="w-4 h-4 text-amber-600" />
+              Visual Field Error &amp; Pending Review Heatmap Overlay
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Identifies problematic form templates and fields with the highest error rates across all processed documents.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 bg-emerald-500 rounded-xs"></span> &lt;5% (Low)
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 bg-amber-400 rounded-xs"></span> 5-15% (Moderate)
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 bg-orange-500 rounded-xs"></span> 15-30% (High)
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 bg-red-600 rounded-xs"></span> &gt;30% (Critical)
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2.5">
+          {fieldHeatmapData.map((item) => {
+            const rate = item.errorRate;
+            let bgClass = 'bg-emerald-50 border-emerald-200 text-emerald-900';
+            let barColor = 'bg-emerald-500';
+            if (rate > 30) {
+              bgClass = 'bg-red-50 border-red-300 text-red-900';
+              barColor = 'bg-red-600';
+            } else if (rate > 15) {
+              bgClass = 'bg-orange-50 border-orange-300 text-orange-900';
+              barColor = 'bg-orange-500';
+            } else if (rate >= 5) {
+              bgClass = 'bg-amber-50 border-amber-300 text-amber-900';
+              barColor = 'bg-amber-500';
+            }
+
+            return (
+              <div key={item.field} className={`border p-3 rounded-sm flex flex-col justify-between ${bgClass}`}>
+                <div className="font-mono text-[11px] font-semibold truncate" title={item.field}>
+                  {item.field}
+                </div>
+                <div className="my-2">
+                  <div className="text-lg font-bold font-mono tabular-nums">{rate}%</div>
+                  <div className="text-[10px] opacity-75">{item.errCount} errors</div>
+                </div>
+                <div className="w-full bg-white/60 h-1.5 rounded-full overflow-hidden">
+                  <div className={`h-full ${barColor}`} style={{ width: `${Math.min(100, rate * 2)}%` }}></div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

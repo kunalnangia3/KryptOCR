@@ -209,30 +209,43 @@ export const BatchOpsView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Live Worker Queue Progress Bar */}
+      {/* Enhanced Real-Time 26-Column Extraction Progress Bar Component */}
       {(isRunningBatch || (progress && progress.status === 'completed')) && (
-        <div className="bg-white border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex-1 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span className="font-medium text-slate-900">
-                Batch {progress?.batchId || 'Pending'} · {progress?.workerConcurrency || 4} Concurrent OCR Workers
+        <div className="bg-white border border-slate-200 p-5 space-y-3.5 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className={`w-2.5 h-2.5 rounded-full ${progress?.status === 'completed' ? 'bg-emerald-600' : 'bg-amber-600 animate-pulse'}`} />
+              <span className="text-xs font-bold text-slate-900">
+                KryptOCR 26-Column Extraction Pipeline · {progress?.batchId || 'Batch Active'}
               </span>
-              <span className="font-mono tabular-nums">
-                {progress?.processedForms ?? 0} / {progress?.totalForms ?? 50} forms · Retries: {progress?.retryCount ?? 0} · Failed jobs: {progress?.failedJobs ?? 0}
+              <span className="text-[11px] font-mono px-2 py-0.5 bg-slate-100 text-slate-700">
+                {progress?.status === 'completed' ? 'Completed' : 'Processing with 4 Tesseract Workers'}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-100 overflow-hidden">
+            <div className="text-xs font-mono tabular-nums text-slate-600">
+              {progress?.processedForms ?? 0} of {progress?.totalForms ?? 50} forms ({Math.round(((progress?.processedForms ?? 0) / Math.max(1, progress?.totalForms ?? 50)) * 100)}%)
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="w-full h-3 bg-slate-100 overflow-hidden relative">
               <div
-                className="h-full bg-slate-900 transition-all duration-200"
+                className="h-full bg-slate-900 transition-all duration-300 ease-out"
                 style={{
                   width: `${Math.min(100, ((progress?.processedForms ?? 0) / Math.max(1, progress?.totalForms ?? 50)) * 100)}%`,
                 }}
               />
             </div>
-          </div>
-          <div className="text-right font-mono text-xs text-slate-700 shrink-0">
-            <div>Total: {((progress?.totalDurationMs ?? 0) / 1000).toFixed(1)}s</div>
-            <div>Avg/form: {progress?.avgDurationMs ?? 0} ms</div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+              <span>Elapsed: {((progress?.totalDurationMs ?? 0) / 1000).toFixed(1)}s</span>
+              <span>Avg: {progress?.avgDurationMs ?? 280} ms/form</span>
+              <span>
+                Est. Remaining:{' '}
+                {progress?.status === 'completed'
+                  ? '0.0s'
+                  : `${Math.max(0, (((progress?.totalForms ?? 50) - (progress?.processedForms ?? 0)) * (progress?.avgDurationMs ?? 280)) / 1000).toFixed(1)}s`}
+              </span>
+            </div>
           </div>
         </div>
       )}

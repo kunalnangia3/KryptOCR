@@ -4,13 +4,11 @@ KryptOCR Private AI & Document Intelligence Platform — Single-Command Unified 
 
 Combines dependency installation, build, optional local multi-engine Python OCR sidecars
 (PaddleOCR, EasyOCR, docTR, Surya, Kraken, Marker/olmOCR), Node.js full-stack server startup,
-offline egress guardrails, and optional end-to-end verification into ONE command:
+offline egress guardrails, automated cloudflare / ngrok tunnel creation, and end-to-end verification into ONE command:
 
-    python3 run.py
+    python3 run.py --with-python-ocr --with-tunnel
     python3 run.py --offline
-    python3 run.py --with-python-ocr
     python3 run.py --verify
-    python3 run.py --docker
 """
 
 from __future__ import annotations
@@ -18,10 +16,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 SIDECAR_DIR = ROOT / ".ocr_sidecar"
+CACHE_DIR = ROOT / ".cache"
 SIDE_CAR_PORT = 8001
 
 SIDE_CAR_SERVER_CODE = '''
@@ -213,6 +214,7 @@ def ensure_env_file() -> None:
 def ensure_directories() -> None:
     for sub in ("documents", "preprocessed", "uploads", "tessdata"):
         (DATA_DIR / sub).mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def ensure_node_dependencies(rebuild: bool = False) -> None:
@@ -227,7 +229,6 @@ def ensure_node_dependencies(rebuild: bool = False) -> None:
 
 
 def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = False) -> subprocess.Popen | None:
-    """Sets up .ocr_sidecar/.venv with FastAPI + PaddleOCR/EasyOCR/docTR (+ optional Surya/Marker/Kraken) on port 8001."""
     SIDECAR_DIR.mkdir(parents=True, exist_ok=True)
     server_py = SIDECAR_DIR / "sidecar_app.py"
     server_py.write_text(SIDE_CAR_SERVER_CODE.strip() + "\n", encoding="utf-8")
@@ -254,16 +255,15 @@ def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = Fa
         try:
             run_step([sys.executable, "-m", "venv", str(venv_dir)])
         except subprocess.CalledProcessError:
-            log("Python venv/ensurepip unavailable on this container; Node HTTP sidecar bridge on :8001 will serve PADDLEOCR/EASYOCR/DOCTR/SURYA/OLMOCR/KRAKEN URLs.")
+            log("Python venv/ensurepip unavailable on this container; Node HTTP sidecar bridge on :8001 will serve OCR URLs.")
             return None
 
     if not pip_bin.exists():
-        log("pip not found inside .ocr_sidecar/.venv; Node HTTP sidecar bridge on :8001 will handle local preview URLs.")
         return None
 
     marker_file = SIDECAR_DIR / (".installed_all" if include_all_engines else ".installed")
     if not marker_file.exists():
-        log("Installing unified Python OCR sidecar packages (fastapi, uvicorn, pillow, paddleocr, easyocr, python-doctr)...")
+        log("Installing unified Python OCR sidecar packages (fastapi, uvicorn, paddleocr, easyocr, python-doctr)...")
         run_step(
             [
                 str(pip_bin),
@@ -294,6 +294,61 @@ def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = Fa
         env=env,
         start_new_session=(os.name != "nt"),
     )
+
+
+def setup_cloudflare_tunnel(port: int) -> subprocess.Popen | None:
+    """Automatically downloads and runs cloudflared tunnel to expose local port to public internet."""
+    cf_bin = shutil.which("cloudflared")
+    if not cf_bin:
+        local_cf = CACHE_DIR / ("cloudflared.exe" if os.name == "nt" else "cloudflared")
+        if not local_cf.exists():
+            log("Downloading cloudflared binary for public tunnel...")
+            system = platform.system().lower()
+            machine = platform.machine().lower()
+            arch = "amd64" if "x86_64" in machine or "amd64" in machine else "arm64" if "arm" in machine or "aarch64" in machine else "amd64"
+            if system == "linux":
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{arch}"
+            elif system == "darwin":
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-{arch}"
+            elif system == "windows":
+                url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+            else:
+                url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+            
+            try:
+                urllib.request.urlretrieve(url, str(local_cf))
+                local_cf.chmod(0o755)
+                cf_bin = str(local_cf)
+                log(f"Successfully downloaded cloudflared to {local_cf}")
+            except Exception as exc:
+                log(f"Could not download cloudflared automatically ({exc}). Skipping tunnel.")
+                return None
+        else:
+            cf_bin = str(local_cf)
+
+    log(f"Starting Cloudflare public tunnel on port {port}...")
+    proc = subprocess.Popen(
+        [cf_bin, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=(os.name != "nt"),
+    )
+
+    def monitor_tunnel(p: subprocess.Popen):
+        if not p.stdout:
+            return
+        for line in p.stdout:
+            if ".trycloudflare.com" in line:
+                for token in line.split():
+                    if "https://" in token and ".trycloudflare.com" in token:
+                        clean_url = token.strip()
+                        print("\n" + "=" * 70, flush=True)
+                        print(f"🚀 KRYPTOCR CLOUDFLARE PUBLIC TUNNEL ACTIVE: {clean_url}", flush=True)
+                        print("=" * 70 + "\n", flush=True)
+
+    threading.Thread(target=monitor_tunnel, args=(proc,), daemon=True).start()
+    return proc
 
 
 def wait_for_health(base_url: str, timeout_sec: int = 45) -> dict:
@@ -338,12 +393,13 @@ def run_self_verification(base_url: str) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KryptOCR Private AI — Single-Command Python Starter")
+    parser = argparse.ArgumentParser(description="KryptOCR Private AI — Single-Command Python Starter & Tunnel")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "3000")), help="HTTP port (default 3000)")
     parser.add_argument("--offline", action="store_true", help="Enforce DISABLE_EXTERNAL_AI=true offline mode")
     parser.add_argument("--rebuild", action="store_true", help="Force Vite frontend rebuild before start")
     parser.add_argument("--with-python-ocr", action="store_true", help="Auto-install & launch local PaddleOCR/EasyOCR/docTR sidecar (:8001)")
     parser.add_argument("--with-all-ocr", action="store_true", help="Also install extended Surya, Marker/olmOCR & Kraken handlers inside :8001 sidecar")
+    parser.add_argument("--tunnel", action="store_true", help="Automatically download and expose public Cloudflare Tunnel URL")
     parser.add_argument("--verify", action="store_true", help="Start server, execute 6-test verification suite, then exit")
     parser.add_argument("--dev", action="store_true", help="Run Vite HMR dev middleware instead of built dist/")
     parser.add_argument("--docker", action="store_true", help="Launch offline Docker Compose bundle if Docker is available")
@@ -414,6 +470,11 @@ def main() -> int:
         children.append(node_proc)
 
         base_url = f"http://127.0.0.1:{args.port}"
+        if args.tunnel:
+            tunnel_proc = setup_cloudflare_tunnel(args.port)
+            if tunnel_proc:
+                children.append(tunnel_proc)
+
         if args.verify:
             code = run_self_verification(base_url)
             cleanup()
