@@ -2480,6 +2480,11 @@ async function startServer() {
       </ul></body></html>`);
   });
 
+  // Ensure unknown /api/* requests return JSON 404 instead of Vite SPA HTML fallback
+  app.use('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   // Vite Dev Middleware or Static Production Dist
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
