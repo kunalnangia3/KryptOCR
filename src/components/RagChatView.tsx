@@ -569,8 +569,8 @@ export const RagChatView: React.FC<Props> = ({
                       Independent SQL Count Check
                     </span>
                   </div>
-                  <div className="max-h-96 overflow-y-auto border border-slate-200">
-                    <table className="w-full text-xs text-left">
+                  <div className="max-h-96 overflow-y-auto overflow-x-auto border border-slate-200">
+                    <table className="w-full text-xs text-left min-w-[600px]">
                       <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 text-slate-600">
                         <tr>
                           <th className="py-2 px-2">ID</th>
@@ -1001,7 +1001,7 @@ export const RagChatView: React.FC<Props> = ({
                     <div className="text-xs font-semibold text-slate-800 mb-1.5">
                       Extracted Structured Data
                     </div>
-                    <div className="border border-slate-200 overflow-hidden">
+                    <div className="border border-slate-200 overflow-x-auto">
                       <table className="w-full text-xs text-left">
                         <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                           <tr>

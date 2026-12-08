@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, Cloud, Download, ExternalLink, Play } from 'lucide-react';
+import { ArrowUpRight, Cloud, Download, ExternalLink, Film, Play, ShieldCheck, TrendingDown, Video } from 'lucide-react';
 import { NavTab } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
@@ -101,6 +101,42 @@ interface DeliverablesPayload {
       maturityNote: string;
     };
   };
+  costOptimization?: {
+    headlineSavings: {
+      manualCostPerPacketInr: number;
+      pilotCostPerPacketInr: number;
+      productionCostPerPacketInr: number;
+      unitSavingsPct: number;
+      monthlySavings10kInr: number;
+      annualSavings10CentresInr: number;
+      paybackMonths: number;
+      annualCloudApiAvoidedInr: number;
+    };
+    optimizationLevers: { lever: string; savingsImpact: string; mechanism: string }[];
+    architectureRationale: { component: string; alternativesRejected: string; whySelected: string }[];
+  };
+  moatAndIcp?: {
+    moatPillars: { title: string; detail: string }[];
+    competitorMatrix: {
+      capability: string;
+      kryptocr: string;
+      hyperscalers: string;
+      llmWrappers: string;
+      legacyIdp: string;
+      diyScripts: string;
+    }[];
+    icpPlaybooks: {
+      id: string;
+      industry: string;
+      buyerPersona: string;
+      volumeProfile: string;
+      painPoint: string;
+      kryptocrWorkflow: string;
+      competitiveWin: string;
+      recommendedTab: NavTab;
+      ctaLabel: string;
+    }[];
+  };
   approachNoteMarkdown: string;
   offlineTestMarkdown: string;
 }
@@ -111,7 +147,7 @@ interface Props {
 
 export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => {
   const [data, setData] = useState<DeliverablesPayload | null>(null);
-  const [subTab, setSubTab] = useState<'workflow' | 'scaling' | 'decisions' | 'compliance' | 'ops' | 'docs'>('workflow');
+  const [subTab, setSubTab] = useState<'workflow' | 'icp_moat' | 'scaling' | 'decisions' | 'compliance' | 'ops' | 'demo' | 'docs'>('workflow');
   const [testSuite, setTestSuite] = useState<{
     executedAt: string;
     totalTests: number;
@@ -157,13 +193,13 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
   return (
     <div className="space-y-6">
       {/* Header + Download Strip */}
-      <div className="bg-white border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            Priorities 4 &amp; 5 · Chief Solution Officer Architecture, TCO, Cloudflare Bundle &amp; Governance
+            Enterprise Architecture · Unit Economics, Competitive Moat &amp; Compliance Bundles
           </p>
           <h1 className="text-xl font-bold text-slate-900">
-            End-to-End Platform Architecture, Scaling &amp; Submission Deliverables
+            Platform Architecture, Multi-Industry ICPs &amp; Deliverables
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -204,6 +240,14 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
             <ExternalLink className="w-3.5 h-3.5" />
             OpenAPI Docs
           </a>
+          <button
+            type="button"
+            onClick={() => setSubTab('demo')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-emerald-300 bg-emerald-50/70 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
+          >
+            <Video className="w-3.5 h-3.5" />
+            5-Min Video Demo
+          </button>
           {onOpenTab && (
             <>
               <button
@@ -228,27 +272,31 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
       </div>
 
       {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 w-fit">
-        {(
-          [
-            ['workflow', 'One-Page Workflow'],
-            ['scaling', '500/Day Scaling & TCO'],
-            ['decisions', 'OCR & AI Decisions'],
-            ['compliance', 'Regulatory, Matrix & Tests'],
-            ['ops', 'CSO 90-Day, 3 Interns & Ops'],
-            ['docs', 'Approach Note & Offline Proof'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setSubTab(id)}
-            className={`px-3.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
-              subTab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="overflow-x-auto pb-1">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 min-w-max">
+          {(
+            [
+              ['workflow', 'One-Page Workflow'],
+              ['icp_moat', 'ICP, Moat & Cost Savings'],
+              ['scaling', '500/Day Scaling & TCO'],
+              ['decisions', 'Architecture & OCR Rationale'],
+              ['compliance', 'Regulatory, Matrix & Tests'],
+              ['ops', 'Operations & Deployment Plan'],
+              ['demo', '5-Min Product Demo'],
+              ['docs', 'Approach Note & Offline Proof'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setSubTab(id)}
+              className={`px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                subTab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {subTab === 'workflow' && (
@@ -333,34 +381,203 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
         </div>
       )}
 
-      {subTab === 'scaling' && (
+      {subTab === 'icp_moat' && data.costOptimization && data.moatAndIcp && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white border border-slate-200 p-5 space-y-3">
-              <h2 className="text-sm font-bold text-slate-900">
-                Measured 50-Form Baseline &amp; 500 Forms/Day Load Projections
-              </h2>
-              <p className="text-xs text-slate-600">{data.scaling.measuredPrototype.runtimeNote}</p>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2">Batch Size</th>
-                    <th className="py-2">Status</th>
-                    <th className="py-2">Duration</th>
-                    <th className="py-2">Workers</th>
+          {/* Headline Cost Savings Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-slate-200 p-4">
+              <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                <TrendingDown className="w-3.5 h-3.5 text-emerald-600" /> Production Cost / Packet
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                INR {data.costOptimization.headlineSavings.productionCostPerPacketInr.toFixed(2)}
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                -{data.costOptimization.headlineSavings.unitSavingsPct}% vs INR {data.costOptimization.headlineSavings.manualCostPerPacketInr.toFixed(2)} manual
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4">
+              <div className="text-[11px] font-medium text-slate-500">Annualized 10-Centre Savings</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                INR {(data.costOptimization.headlineSavings.annualSavings10CentresInr / 100000).toFixed(2)}L / yr
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                ~INR {data.costOptimization.headlineSavings.monthlySavings10kInr.toLocaleString()} saved / month
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4">
+              <div className="text-[11px] font-medium text-slate-500">Hardware Capex Payback</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                {data.costOptimization.headlineSavings.paybackMonths} Months
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                Zero recurring seat or cloud OCR fees
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4">
+              <div className="text-[11px] font-medium text-slate-500">Cloud API Fees Avoided</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                INR {(data.costOptimization.headlineSavings.annualCloudApiAvoidedInr / 100000).toFixed(2)}L / yr
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                8 open-source engines vs INR 1.20+/page APIs
+              </div>
+            </div>
+          </div>
+
+          {/* Cost Optimization Levers */}
+          <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Cost Optimization Levers &amp; Engineering Savings</h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                How KryptOCR reduces total cost of ownership by 76.4% while eliminating outbound cloud OCR fees.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {data.costOptimization.optimizationLevers.map((item) => (
+                <div key={item.lever} className="border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{item.lever}</div>
+                    <div className="text-[11px] font-mono font-semibold text-emerald-700 mt-1">{item.savingsImpact}</div>
+                    <p className="text-xs text-slate-700 mt-2 leading-relaxed">{item.mechanism}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Competitive Moat & Market Differentiation */}
+          <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                  Competitive Moat vs. Available Market Solutions
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Side-by-side differentiation against Hyperscaler Cloud OCR, LLM Wrappers, Legacy Enterprise IDP, and DIY Scripts.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {data.moatAndIcp.moatPillars.map((m) => (
+                <div key={m.title} className="border border-slate-200 p-3.5 bg-slate-50">
+                  <div className="text-xs font-bold text-slate-900">{m.title}</div>
+                  <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">{m.detail}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200">
+              <table className="w-full text-xs text-left min-w-[780px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="py-2.5 px-3 font-semibold">Capability</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900 bg-emerald-50/70">KryptOCR Private AI</th>
+                    <th className="py-2.5 px-3 font-semibold">Cloud OCR (Textract/DocAI)</th>
+                    <th className="py-2.5 px-3 font-semibold">Cloud LLM Wrappers</th>
+                    <th className="py-2.5 px-3 font-semibold">Legacy IDP (ABBYY/Kofax)</th>
+                    <th className="py-2.5 px-3 font-semibold">DIY Scripts</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data.scaling.scalingProjections.map((row) => (
-                    <tr key={row.batchSize}>
-                      <td className="py-2 font-mono font-semibold">{row.batchSize} forms</td>
-                      <td className="py-2">{row.status}</td>
-                      <td className="py-2 font-mono tabular-nums">{row.totalTimeLabel}</td>
-                      <td className="py-2 text-slate-600">{row.workers}</td>
+                  {data.moatAndIcp.competitorMatrix.map((row) => (
+                    <tr key={row.capability} className="align-top">
+                      <td className="py-2.5 px-3 font-semibold text-slate-900">{row.capability}</td>
+                      <td className="py-2.5 px-3 font-semibold text-emerald-800 bg-emerald-50/40">{row.kryptocr}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{row.hyperscalers}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{row.llmWrappers}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{row.legacyIdp}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{row.diyScripts}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Multi-Industry ICP Playbooks */}
+          <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Multi-Industry ICPs, End-User Pain Points &amp; KryptOCR Solutions
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Ready-to-deploy operational playbooks across 6 regulated Indian &amp; global document-heavy verticals. Jump straight into each workflow.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {data.moatAndIcp.icpPlaybooks.map((icp) => (
+                <div key={icp.id} className="border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900">{icp.industry}</h3>
+                        <div className="text-[11px] font-mono text-slate-500 mt-0.5">{icp.buyerPersona}</div>
+                      </div>
+                      <span className="text-[10px] font-mono bg-white border border-slate-200 px-2 py-0.5 text-slate-700">
+                        {icp.volumeProfile}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      <strong className="text-slate-900">End-User Pain Point:</strong> {icp.painPoint}
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      <strong className="text-slate-900">KryptOCR Workflow:</strong> {icp.kryptocrWorkflow}
+                    </div>
+                    <div className="text-xs text-emerald-800 bg-emerald-50/60 border border-emerald-200 p-2">
+                      <strong>Market Advantage:</strong> {icp.competitiveWin}
+                    </div>
+                  </div>
+                  {onOpenTab && (
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTab(icp.recommendedTab)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
+                      >
+                        {icp.ctaLabel} <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'scaling' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
+              <h2 className="text-sm font-bold text-slate-900">
+                Measured 50-Form Baseline &amp; 500 Forms/Day Load Projections
+              </h2>
+              <p className="text-xs text-slate-600">{data.scaling.measuredPrototype.runtimeNote}</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2 pr-2">Batch Size</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 px-2">Duration</th>
+                      <th className="py-2 pl-2">Workers</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.scaling.scalingProjections.map((row) => (
+                      <tr key={row.batchSize}>
+                        <td className="py-2 pr-2 font-mono font-semibold">{row.batchSize} forms</td>
+                        <td className="py-2 px-2">{row.status}</td>
+                        <td className="py-2 px-2 font-mono tabular-nums">{row.totalTimeLabel}</td>
+                        <td className="py-2 pl-2 text-slate-600">{row.workers}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="text-xs text-slate-700 pt-2 border-t border-slate-200 space-y-1.5">
                 {data.scaling.hardwareSizing.minimumPoc && (
                   <div><strong>Minimum POC:</strong> {data.scaling.hardwareSizing.minimumPoc}</div>
@@ -373,7 +590,7 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 p-5 space-y-3">
+            <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
               <h2 className="text-sm font-bold text-slate-900">
                 Full TCO Cost Per Form (INR) — Pilot vs. 500/Day Production
               </h2>
@@ -381,60 +598,62 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
                 Manual baseline ~INR {data.scaling.costBreakdown.manualBaselineInr.toFixed(2)}/form. Optional external experiment API (~INR{' '}
                 {data.scaling.costBreakdown.optionalCommercialApiExperimentInr?.toFixed(2) ?? '0.85'}/form) is disabled in production.
               </p>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2">Cost Component</th>
-                    <th className="py-2 text-right">50/Day Pilot (INR)</th>
-                    <th className="py-2 text-right">500/Day Prod (INR)</th>
-                    <th className="py-2 text-right">Behavior</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                  <tr>
-                    <td className="py-2 font-sans">Hardware Amortisation (36 mo)</td>
-                    <td className="py-2 text-right">{String(protoCost.hardwareAmortisation)}</td>
-                    <td className="py-2 text-right">{String(prodCost.hardwareAmortisation)}</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Fixed</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-sans">Electricity &amp; Cooling</td>
-                    <td className="py-2 text-right">{String(protoCost.electricity)}</td>
-                    <td className="py-2 text-right">{String(prodCost.electricity)}</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Semi-variable</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-sans">NAS / MinIO Storage &amp; Backup</td>
-                    <td className="py-2 text-right">{String(protoCost.storageAndBackup)}</td>
-                    <td className="py-2 text-right">{String(prodCost.storageAndBackup)}</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Variable</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-sans">Software Licensing</td>
-                    <td className="py-2 text-right">0.00</td>
-                    <td className="py-2 text-right">0.00</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Apache/MIT</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-sans">Infra Maintenance &amp; Offline Ops</td>
-                    <td className="py-2 text-right">{String(protoCost.maintenanceAndOps)}</td>
-                    <td className="py-2 text-right">{String(prodCost.maintenanceAndOps)}</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Fixed</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-sans">Human Exception Review Time</td>
-                    <td className="py-2 text-right">{String(protoCost.humanReviewTime)}</td>
-                    <td className="py-2 text-right">{String(prodCost.humanReviewTime)}</td>
-                    <td className="py-2 text-right font-sans text-slate-500">Variable</td>
-                  </tr>
-                  <tr className="bg-slate-50 font-bold text-slate-900">
-                    <td className="py-2.5 font-sans">Total Cost Per Form</td>
-                    <td className="py-2.5 text-right">INR {String(protoCost.totalPerFormInr)}</td>
-                    <td className="py-2.5 text-right text-emerald-700">INR {String(prodCost.totalPerFormInr)}</td>
-                    <td className="py-2.5 text-right font-sans">-76% vs Manual</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2 pr-2">Cost Component</th>
+                      <th className="py-2 px-2 text-right">50/Day Pilot (INR)</th>
+                      <th className="py-2 px-2 text-right">500/Day Prod (INR)</th>
+                      <th className="py-2 pl-2 text-right">Behavior</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">Hardware Amortisation (36 mo)</td>
+                      <td className="py-2 px-2 text-right">{String(protoCost.hardwareAmortisation)}</td>
+                      <td className="py-2 px-2 text-right">{String(prodCost.hardwareAmortisation)}</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Fixed</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">Electricity &amp; Cooling</td>
+                      <td className="py-2 px-2 text-right">{String(protoCost.electricity)}</td>
+                      <td className="py-2 px-2 text-right">{String(prodCost.electricity)}</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Semi-variable</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">NAS / MinIO Storage &amp; Backup</td>
+                      <td className="py-2 px-2 text-right">{String(protoCost.storageAndBackup)}</td>
+                      <td className="py-2 px-2 text-right">{String(prodCost.storageAndBackup)}</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Variable</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">Software Licensing</td>
+                      <td className="py-2 px-2 text-right">0.00</td>
+                      <td className="py-2 px-2 text-right">0.00</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Apache/MIT</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">Infra Maintenance &amp; Offline Ops</td>
+                      <td className="py-2 px-2 text-right">{String(protoCost.maintenanceAndOps)}</td>
+                      <td className="py-2 px-2 text-right">{String(prodCost.maintenanceAndOps)}</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Fixed</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-2 font-sans">Human Exception Review Time</td>
+                      <td className="py-2 px-2 text-right">{String(protoCost.humanReviewTime)}</td>
+                      <td className="py-2 px-2 text-right">{String(prodCost.humanReviewTime)}</td>
+                      <td className="py-2 pl-2 text-right font-sans text-slate-500">Variable</td>
+                    </tr>
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td className="py-2.5 pr-2 font-sans">Total Cost Per Form</td>
+                      <td className="py-2.5 px-2 text-right">INR {String(protoCost.totalPerFormInr)}</td>
+                      <td className="py-2.5 px-2 text-right text-emerald-700">INR {String(prodCost.totalPerFormInr)}</td>
+                      <td className="py-2.5 pl-2 text-right font-sans">-76.4% vs Manual</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -442,12 +661,31 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
 
       {subTab === 'decisions' && (
         <div className="space-y-6">
-          <div className="bg-white border border-slate-200 p-5">
+          {data.costOptimization?.architectureRationale && (
+            <div className="bg-white border border-slate-200 p-4 sm:p-5">
+              <h2 className="text-sm font-bold text-slate-900 mb-3">
+                Why Each Architectural Component Was Selected
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {data.costOptimization.architectureRationale.map((item) => (
+                  <div key={item.component} className="border border-slate-200 p-4 bg-slate-50 space-y-1.5">
+                    <div className="text-xs font-bold text-slate-900">{item.component}</div>
+                    <div className="text-[11px] font-mono text-slate-500">
+                      Rejected Alternatives: {item.alternativesRejected}
+                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed">{item.whySelected}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
               OCR Stack Trade-Off Comparison
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full text-xs text-left min-w-[700px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3">Engine</th>
@@ -456,7 +694,7 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
                     <th className="py-2 px-2">Hardware</th>
                     <th className="py-2 px-2">Offline</th>
                     <th className="py-2 px-2">License</th>
-                    <th className="py-2 pl-2">CSO Verdict</th>
+                    <th className="py-2 pl-2">Engineering Verdict</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -476,7 +714,7 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 p-5">
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
               Platform Architecture Decisions &amp; Alternatives Evaluated
             </h2>
@@ -545,12 +783,12 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 p-5">
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
-              Indian Regulatory Compliance Evidence Matrix (10-Column Audit Table)
+              Indian Regulatory Compliance Evidence Matrix
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full text-xs text-left min-w-[740px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3">Framework &amp; Source</th>
@@ -600,36 +838,38 @@ export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => 
           </div>
 
           {data.governance.gapRegister && (
-            <div className="bg-white border border-slate-200 p-5">
+            <div className="bg-white border border-slate-200 p-4 sm:p-5">
               <h2 className="text-sm font-bold text-slate-900 mb-3">Compliance &amp; Security Gap Register</h2>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2">Gap ID</th>
-                    <th className="py-2">Area</th>
-                    <th className="py-2">Action Item</th>
-                    <th className="py-2">Target Window</th>
-                    <th className="py-2">Owner</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.governance.gapRegister.map((g) => (
-                    <tr key={g.id}>
-                      <td className="py-2 font-mono font-semibold">{g.id}</td>
-                      <td className="py-2">{g.area}</td>
-                      <td className="py-2 text-slate-800">{g.item}</td>
-                      <td className="py-2 font-mono">{g.targetDate}</td>
-                      <td className="py-2 text-slate-600">{g.owner}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left min-w-[540px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2">Gap ID</th>
+                      <th className="py-2">Area</th>
+                      <th className="py-2">Action Item</th>
+                      <th className="py-2">Target Window</th>
+                      <th className="py-2">Owner</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.governance.gapRegister.map((g) => (
+                      <tr key={g.id}>
+                        <td className="py-2 font-mono font-semibold">{g.id}</td>
+                        <td className="py-2">{g.area}</td>
+                        <td className="py-2 text-slate-800">{g.item}</td>
+                        <td className="py-2 font-mono">{g.targetDate}</td>
+                        <td className="py-2 text-slate-600">{g.owner}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
-          <div className="bg-white border border-slate-200 p-5">
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
-              22-Item / 100-Point Evaluation Traceability Matrix (Honest Status Verification)
+              Platform Capability &amp; Verification Traceability Matrix
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -743,15 +983,66 @@ python3 run.py --verify          # Boot, run 50-form batch & execute TEST-01..06
         </div>
       )}
 
+      {subTab === 'demo' && (
+        <div className="bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Film className="w-4 h-4 text-slate-700" />
+                5-Minute Voiced End-to-End Product Walkthrough
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Full end-user journey recorded directly on the running platform with voice narration across all 9 modules, multi-engine OCR switching, HITL BBox verification, Gemini Studio, Daily Digests, and mobile responsiveness.
+              </p>
+            </div>
+            <a
+              href="/demo/kryptocr-5min-demo.mp4"
+              download="KryptOCR_5Min_EndToEnd_Demo.mp4"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download 5-Min MP4
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 border border-slate-200 bg-slate-950 overflow-hidden">
+              <video
+                src="/demo/kryptocr-5min-demo.mp4"
+                controls
+                preload="metadata"
+                className="w-full aspect-video bg-black"
+              >
+                Your browser does not support embedded MP4 playback. Use the Download button above.
+              </video>
+            </div>
+            <div className="lg:col-span-4 border border-slate-200 bg-slate-50 p-4 space-y-2.5 text-xs">
+              <div className="font-bold text-slate-900">Guided Chapters (5m+ End-User Tour)</div>
+              <ol className="space-y-1.5 text-slate-700 font-mono text-[11px]">
+                <li>01 · Batch Operations &amp; 50-Form Runner</li>
+                <li>02 · Multi-Engine OCR Switch &amp; Failure Drilldown</li>
+                <li>03 · Batch History, Sorting, Trends &amp; CSV/PDF</li>
+                <li>04 · Accuracy Lab &amp; 26-Col Excel/Exceptions</li>
+                <li>05 · Human Review Search &amp; Side-by-Side Modal</li>
+                <li>06 · Private AI 15-Q Benchmark &amp; Gemini Studio</li>
+                <li>07 · Daily Digest Alerts &amp; CERT-In Audit Trail</li>
+                <li>08 · ICPs, Competitive Moat &amp; 76% TCO Savings</li>
+                <li>09 · Mobile Drawer &amp; Responsive Walkthrough</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
+
       {subTab === 'docs' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 p-5">
-            <h2 className="text-sm font-bold text-slate-900 mb-2">Two-Page CSO Approach Note</h2>
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
+            <h2 className="text-sm font-bold text-slate-900 mb-2">Platform Architecture &amp; Approach Note</h2>
             <pre className="text-xs font-mono whitespace-pre-wrap text-slate-700 bg-slate-50 border border-slate-200 p-4 max-h-[540px] overflow-y-auto">
               {data.approachNoteMarkdown}
             </pre>
           </div>
-          <div className="bg-white border border-slate-200 p-5">
+          <div className="bg-white border border-slate-200 p-4 sm:p-5">
             <h2 className="text-sm font-bold text-slate-900 mb-2">OFFLINE_TEST.md (Network Egress Proof)</h2>
             <pre className="text-xs font-mono whitespace-pre-wrap text-slate-700 bg-slate-50 border border-slate-200 p-4 max-h-[540px] overflow-y-auto">
               {data.offlineTestMarkdown}

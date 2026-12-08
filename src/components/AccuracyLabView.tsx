@@ -85,14 +85,14 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData, onOpenReview, onOpen
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs text-slate-500">Priority 1 · Isolated Ground-Truth Evaluation</p>
+          <p className="text-xs text-slate-500">Ground-Truth Accuracy Lab · Isolated Benchmark Evaluation</p>
           <h1 className="text-xl font-bold text-slate-900">
             Measured OCR &amp; Extraction Accuracy ({report.totalRecordsCompared} Forms)
           </h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            Computed directly by comparing actual Tesseract.js OCR output against the isolated ground_truth table (zero leakage into extraction).
+            Computed directly by comparing active local OCR output against the isolated ground_truth table (zero leakage into extraction).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -227,50 +227,54 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData, onOpenReview, onOpen
 
       {/* Breakdown Grids */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white border border-slate-200 p-5">
+        <div className="bg-white border border-slate-200 p-4 sm:p-5">
           <h2 className="text-sm font-semibold text-slate-900 mb-3">Critical Fields Accuracy</h2>
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2">Field</th>
-                <th className="py-2 text-right">Exact Match</th>
-                <th className="py-2 text-right">CER</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {report.criticalFieldsAccuracy.map((c) => (
-                <tr key={c.field}>
-                  <td className="py-2 font-mono text-slate-800">{c.field}</td>
-                  <td className="py-2 text-right font-mono tabular-nums font-medium">{c.exactMatchPct}%</td>
-                  <td className="py-2 text-right font-mono tabular-nums text-slate-600">{c.cerPct}%</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2">Field</th>
+                  <th className="py-2 text-right">Exact Match</th>
+                  <th className="py-2 text-right">CER</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.criticalFieldsAccuracy.map((c) => (
+                  <tr key={c.field}>
+                    <td className="py-2 font-mono text-slate-800">{c.field}</td>
+                    <td className="py-2 text-right font-mono tabular-nums font-medium">{c.exactMatchPct}%</td>
+                    <td className="py-2 text-right font-mono tabular-nums text-slate-600">{c.cerPct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-5">
+        <div className="bg-white border border-slate-200 p-4 sm:p-5">
           <h2 className="text-sm font-semibold text-slate-900 mb-3">Printed vs Handwritten-Style</h2>
-          <table className="w-full text-xs text-left mb-4">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2">Mode</th>
-                <th className="py-2 text-right">Forms</th>
-                <th className="py-2 text-right">Exact Match</th>
-                <th className="py-2 text-right">CER</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {report.printedVsHandwritten.map((m) => (
-                <tr key={m.mode}>
-                  <td className="py-2 font-medium text-slate-800">{m.mode}</td>
-                  <td className="py-2 text-right font-mono tabular-nums">{m.count}</td>
-                  <td className="py-2 text-right font-mono tabular-nums">{m.exactMatchPct}%</td>
-                  <td className="py-2 text-right font-mono tabular-nums text-slate-600">{m.cerPct}%</td>
+          <div className="overflow-x-auto mb-4">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2">Mode</th>
+                  <th className="py-2 text-right">Forms</th>
+                  <th className="py-2 text-right">Exact Match</th>
+                  <th className="py-2 text-right">CER</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.printedVsHandwritten.map((m) => (
+                  <tr key={m.mode}>
+                    <td className="py-2 font-medium text-slate-800">{m.mode}</td>
+                    <td className="py-2 text-right font-mono tabular-nums">{m.count}</td>
+                    <td className="py-2 text-right font-mono tabular-nums">{m.exactMatchPct}%</td>
+                    <td className="py-2 text-right font-mono tabular-nums text-slate-600">{m.cerPct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <h3 className="text-xs font-semibold text-slate-700 mb-2">By Document Type (OCR &amp; Classification Conf)</h3>
           <div className="space-y-1.5 text-xs">
             {report.byDocType.map((d) => (
@@ -284,58 +288,62 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData, onOpenReview, onOpen
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-5">
+        <div className="bg-white border border-slate-200 p-4 sm:p-5">
           <h2 className="text-sm font-semibold text-slate-900 mb-3">Accuracy by Scan Quality</h2>
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2">Scan Tier</th>
-                <th className="py-2 text-right">N</th>
-                <th className="py-2 text-right">Match %</th>
-                <th className="py-2 text-right">OCR Conf</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {report.byScanQuality.map((q) => (
-                <tr key={q.quality}>
-                  <td className="py-2 font-mono text-slate-800">{q.quality}</td>
-                  <td className="py-2 text-right font-mono tabular-nums">{q.count}</td>
-                  <td className="py-2 text-right font-mono tabular-nums font-medium">{q.exactMatchPct}%</td>
-                  <td className="py-2 text-right font-mono tabular-nums text-slate-600">{q.avgConfidence}%</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2">Scan Tier</th>
+                  <th className="py-2 text-right">N</th>
+                  <th className="py-2 text-right">Match %</th>
+                  <th className="py-2 text-right">OCR Conf</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.byScanQuality.map((q) => (
+                  <tr key={q.quality}>
+                    <td className="py-2 font-mono text-slate-800">{q.quality}</td>
+                    <td className="py-2 text-right font-mono tabular-nums">{q.count}</td>
+                    <td className="py-2 text-right font-mono tabular-nums font-medium">{q.exactMatchPct}%</td>
+                    <td className="py-2 text-right font-mono tabular-nums text-slate-600">{q.avgConfidence}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       {/* Optional Fields Non-Blank Evaluation & Confidence Layers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 p-5 space-y-3">
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
           <h2 className="text-sm font-semibold text-slate-900">
             Optional Fields Evaluation (Non-Blank Ground Truth Denominator Only)
           </h2>
           <p className="text-xs text-slate-600">{report.methodologyAndDenominators}</p>
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2">Optional Field</th>
-                <th className="py-2 text-right">Populated GT</th>
-                <th className="py-2 text-right">Blank GT (Excluded)</th>
-                <th className="py-2 text-right">Exact Match %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {report.optionalBlankFieldsStats?.map((o) => (
-                <tr key={o.field}>
-                  <td className="py-2 font-mono text-slate-800">{o.field}</td>
-                  <td className="py-2 text-right font-mono tabular-nums">{o.populatedGtCount}</td>
-                  <td className="py-2 text-right font-mono tabular-nums text-slate-500">{o.blankGtCount}</td>
-                  <td className="py-2 text-right font-mono tabular-nums font-medium">{o.exactMatchWhenPopulatedPct}%</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2">Optional Field</th>
+                  <th className="py-2 text-right">Populated GT</th>
+                  <th className="py-2 text-right">Blank GT (Excluded)</th>
+                  <th className="py-2 text-right">Exact Match %</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.optionalBlankFieldsStats?.map((o) => (
+                  <tr key={o.field}>
+                    <td className="py-2 font-mono text-slate-800">{o.field}</td>
+                    <td className="py-2 text-right font-mono tabular-nums">{o.populatedGtCount}</td>
+                    <td className="py-2 text-right font-mono tabular-nums text-slate-500">{o.blankGtCount}</td>
+                    <td className="py-2 text-right font-mono tabular-nums font-medium">{o.exactMatchWhenPopulatedPct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="bg-white border border-slate-200 p-5 space-y-2.5">

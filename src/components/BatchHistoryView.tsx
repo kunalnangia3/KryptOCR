@@ -9,11 +9,26 @@ import {
   BarChart2,
   RotateCcw,
   ArrowUpRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   FileText,
+  FileSpreadsheet,
   XCircle,
   Gauge,
   Play,
+  TrendingUp,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  CartesianGrid,
+} from 'recharts';
 import { BatchJobHistoryItem, UserRole } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
@@ -73,18 +88,39 @@ function getBatchStatusVisual(rawStatus: string) {
   };
 }
 
+type SortKey =
+  | 'batch_id'
+  | 'status'
+  | 'total_forms'
+  | 'processed_forms'
+  | 'success_rate'
+  | 'avg_duration_ms'
+  | 'started_at';
+
 export const BatchHistoryView: React.FC<Props> = ({
   userRole = 'Central Administrator',
   onRetryBatch,
   onOpenOperations,
 }) => {
   const [batches, setBatches] = useState<BatchJobHistoryItem[]>([]);
+  const [centreTrends, setCentreTrends] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [chartMode, setChartMode] = useState<'avg_doc_ms' | 'total_batch_sec'>('avg_doc_ms');
   const [inspectedBatchId, setInspectedBatchId] = useState<string | null>(null);
   const [benchReport, setBenchReport] = useState<LiveBenchReport | null>(null);
   const [runningBench, setRunningBench] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>('started_at');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'batch_id' || key === 'status' ? 'asc' : 'desc');
+    }
+  }
 
   async function handleRunBenchmark() {
     setRunningBench(true);
@@ -115,10 +151,32 @@ export const BatchHistoryView: React.FC<Props> = ({
     }
   }
 
+  async function loadCentreTrends() {
+    try {
+      const data = await fetchJson<{ trends: Record<string, unknown>[] }>('/api/batches/centre-trends');
+      setCentreTrends(data.trends || []);
+    } catch {
+      setCentreTrends([]);
+    }
+  }
+
   useEffect(() => {
     loadBatches();
+    loadCentreTrends();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const centreKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const row of centreTrends) {
+      for (const k of Object.keys(row)) {
+        if (k !== 'batchId' && k !== 'date') keys.add(k);
+      }
+    }
+    return Array.from(keys);
+  }, [centreTrends]);
+
+  const LINE_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#db2777', '#0d9488', '#0f172a', '#e11d48'];
 
   const chronological = useMemo(() => {
     return [...batches].slice(0, 10).reverse();
@@ -186,6 +244,49 @@ export const BatchHistoryView: React.FC<Props> = ({
     if (historicalAvgMs <= 0) return 0;
     return batches.filter((b) => (b.avg_duration_ms || 0) > historicalAvgMs).length;
   }, [batches, historicalAvgMs]);
+
+  const sortedBatches = useMemo(() => {
+    const getSuccessRate = (b: BatchJobHistoryItem) =>
+      b.total_forms > 0 ? (b.processed_forms / b.total_forms) * 100 : 0;
+
+    return [...batches].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case 'batch_id':
+          cmp = String(a.batch_id).localeCompare(String(b.batch_id));
+          break;
+        case 'status':
+          cmp = String(a.status).localeCompare(String(b.status));
+          break;
+        case 'total_forms':
+          cmp = (a.total_forms || 0) - (b.total_forms || 0);
+          break;
+        case 'processed_forms':
+          cmp = (a.processed_forms || 0) - (b.processed_forms || 0);
+          break;
+        case 'success_rate':
+          cmp = getSuccessRate(a) - getSuccessRate(b);
+          break;
+        case 'avg_duration_ms':
+          cmp = (a.avg_duration_ms || 0) - (b.avg_duration_ms || 0);
+          break;
+        case 'started_at':
+        default:
+          cmp = new Date(a.started_at).getTime() - new Date(b.started_at).getTime();
+          break;
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [batches, sortKey, sortDir]);
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="w-3 h-3 text-slate-400 inline ml-1" />;
+    return sortDir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-slate-900 inline ml-1" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-slate-900 inline ml-1" />
+    );
+  };
 
   const isAuditor = userRole === 'Auditor';
 
@@ -447,6 +548,52 @@ export const BatchHistoryView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Success Rate Trend Line Chart Segmented by Training Centre */}
+      {centreTrends.length > 0 && (
+        <div className="bg-white border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-slate-700" />
+                Success Rate Trends Over Time by Training Centre
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Segmented eKYC verification success rates (%) across regional training centres to identify performance dips.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-slate-500">
+              {centreTrends.length} Batch Runs Tracked
+            </span>
+          </div>
+
+          <div className="h-72 w-full pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={centreTrends} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
+                <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} unit="%" />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', borderRadius: '4px', color: '#fff', fontSize: '11px' }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                {centreKeys.map((centre, idx) => (
+                  <Line
+                    key={centre}
+                    type="monotone"
+                    dataKey={centre}
+                    name={centre}
+                    stroke={LINE_COLORS[idx % LINE_COLORS.length]}
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                    activeDot={{ r: 5 }}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
       {/* Runtime Instrumentation & Performance Benchmark Card (Item 1) */}
       <div className="bg-white border border-slate-200 p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -547,19 +694,67 @@ export const BatchHistoryView: React.FC<Props> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
-                  <th className="py-3 px-4">Batch ID &amp; Source</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Forms (Proc / Total)</th>
-                  <th className="py-3 px-4 text-right">Success Rate</th>
-                  <th className="py-3 px-4 text-right">Duration &amp; Latency</th>
-                  <th className="py-3 px-4">Started Timestamp</th>
+                  <th className="py-3 px-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('batch_id')}
+                      className="inline-flex items-center hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Batch ID &amp; Source {renderSortIcon('batch_id')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('status')}
+                      className="inline-flex items-center hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Status {renderSortIcon('status')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('total_forms')}
+                      className="inline-flex items-center justify-end hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Total / Proc {renderSortIcon('total_forms')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('success_rate')}
+                      className="inline-flex items-center justify-end hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Success Rate {renderSortIcon('success_rate')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('avg_duration_ms')}
+                      className="inline-flex items-center justify-end hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Latency &amp; Duration {renderSortIcon('avg_duration_ms')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('started_at')}
+                      className="inline-flex items-center hover:text-slate-900 cursor-pointer font-semibold"
+                    >
+                      Date &amp; Time {renderSortIcon('started_at')}
+                    </button>
+                  </th>
                   <th className="py-3 px-4 text-right">Actions &amp; Export</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {batches.map((b) => {
+                {sortedBatches.map((b) => {
                   const successRate =
                     b.total_forms > 0
                       ? Math.round((b.processed_forms / b.total_forms) * 1000) / 10
@@ -649,20 +844,29 @@ export const BatchHistoryView: React.FC<Props> = ({
                             </button>
                           )}
                           <a
+                            href={`/api/batches/${encodeURIComponent(b.batch_id)}/summary-csv`}
+                            download={`KryptOCR_Batch_Summary_${b.batch_id}.csv`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-emerald-300 bg-emerald-50/70 text-emerald-800 text-[11px] font-medium hover:bg-emerald-100 transition-colors whitespace-nowrap"
+                            title="Export summary statistics, latency metrics, and error logs as CSV"
+                          >
+                            <FileSpreadsheet className="w-3 h-3 text-emerald-700" />
+                            Export CSV
+                          </a>
+                          <a
                             href={`/api/batches/${encodeURIComponent(b.batch_id)}/summary-pdf`}
                             download={`KryptOCR_Batch_Summary_${b.batch_id}.pdf`}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 bg-white text-slate-800 text-[11px] font-medium hover:bg-slate-100 transition-colors whitespace-nowrap"
                             title="Generate executive PDF summary of batch statistics and error logs"
                           >
                             <FileText className="w-3 h-3 text-red-600" />
-                            Download PDF Summary
+                            PDF Summary
                           </a>
                           <a
                             href={`/api/batches/${encodeURIComponent(b.batch_id)}/export`}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 transition-colors whitespace-nowrap"
                           >
                             <Download className="w-3 h-3" />
-                            Download .xlsx
+                            26-Col .xlsx
                           </a>
                         </div>
                       </td>

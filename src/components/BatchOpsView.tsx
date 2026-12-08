@@ -16,6 +16,15 @@ import {
   Mail,
 } from 'lucide-react';
 import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
+import {
   BatchProgress,
   CentreFailureDrilldown,
   MastersMetadata,
@@ -665,6 +674,46 @@ export const BatchOpsView: React.FC<Props> = ({
           >
             <Mail className="w-3 h-3" /> Daily Digest Alerts
           </button>
+        </div>
+      </div>
+
+      {/* Batch Monitoring Dashboard (Recharts real-time status of active documents) */}
+      <div className="bg-white border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-slate-700" />
+              Batch Monitoring Dashboard · Real-Time Document Status
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Visualizes real-time distribution (Verified / Pending Review / Failed / Processing) across active document pipelines.
+            </p>
+          </div>
+          <span className="text-xs font-mono px-2 py-0.5 bg-slate-100 text-slate-700">
+            {isRunningBatch ? 'Batch Active (Polling)' : 'Idle / Ready'}
+          </span>
+        </div>
+
+        <div className="h-64 w-full pt-2">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={[
+                { status: 'Verified', count: verified, fill: '#16a34a' },
+                { status: 'Pending Review', count: pending, fill: '#d97706' },
+                { status: 'Failed', count: failed, fill: '#dc2626' },
+                { status: 'Processing / Active', count: isRunningBatch ? (progress ? Math.max(0, progress.totalForms - progress.processedForms) : 10) : 0, fill: '#2563eb' },
+              ]}
+              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="status" stroke="#64748b" fontSize={11} />
+              <YAxis stroke="#64748b" fontSize={11} />
+              <Tooltip
+                contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', borderRadius: '4px', color: '#fff', fontSize: '11px' }}
+              />
+              <Bar dataKey="count" name="Documents" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 

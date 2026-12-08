@@ -404,7 +404,7 @@ export const HumanReviewView: React.FC<Props> = ({
       <div className="bg-white border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            Priority 3 · Auditable Human Verification Queue &amp; Interactive BBox Annotations
+            Human-in-the-Loop · Auditable Verification Queue &amp; Interactive BBox Annotations
           </p>
           <h1 className="text-lg font-bold text-slate-900">
             Exception Review &amp; Side-by-Side Document Verification
@@ -420,7 +420,7 @@ export const HumanReviewView: React.FC<Props> = ({
               Open Side-by-Side Verification Modal
             </button>
           )}
-          <div className="flex items-center gap-1 p-1 bg-slate-100">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100">
             {(['flagged', 'Pending review', 'Failed', 'All'] as const).map((tab) => (
               <button
                 key={tab}

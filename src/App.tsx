@@ -8,7 +8,9 @@ import {
   History,
   Layers,
   Mail,
+  Menu,
   MessageSquare,
+  X,
 } from 'lucide-react';
 import { AccuracyLabView } from './components/AccuracyLabView';
 import { ArchitectureDeliverablesView } from './components/ArchitectureDeliverablesView';
@@ -48,6 +50,7 @@ export default function App() {
   const [isRunningBatch, setIsRunningBatch] = useState(false);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
   const [selectedReviewFormId, setSelectedReviewFormId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const fetchAllData = useCallback(async (role: UserRole, scope: string) => {
     setApiAccessContext(role, scope);
@@ -227,12 +230,16 @@ export default function App() {
   const activeLabel = navItems.find((n) => n.id === activeTab)?.label || 'Batch Operations';
   const isRestrictedRole = RESTRICTED_ROLES.has(userRole);
 
-  return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      {/* Fixed 256px Sidebar */}
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0">
-        <div>
-          <div className="px-5 py-5 border-b border-slate-200">
+  const handleSelectTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  };
+
+  const renderSidebarContent = (isMobileDrawer = false) => (
+    <>
+      <div>
+        <div className="px-5 py-4 sm:py-5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div>
             <div className="text-base font-bold font-display tracking-tight text-slate-900 whitespace-nowrap">
               KryptOCR Private AI
             </div>
@@ -240,80 +247,123 @@ export default function App() {
               Document Intelligence Platform
             </div>
           </div>
-
-          <nav className="p-3 space-y-1">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Active RBAC Role Selector */}
-          <div className="px-4 py-3 mx-3 mt-2 border border-slate-200 bg-slate-50 space-y-1.5">
-            <label htmlFor="rbac-role" className="block text-[11px] font-semibold text-slate-700">
-              Active Access Role (Backend ACL)
-            </label>
-            <select
-              id="rbac-role"
-              value={userRole}
-              onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-              className="w-full px-2 py-1.5 border border-slate-300 bg-white text-xs font-medium text-slate-800"
+          {isMobileDrawer && (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+              aria-label="Close navigation menu"
             >
-              <option value="Central Administrator">Central Administrator</option>
-              <option value="Centre Manager">Centre Manager (Scoped)</option>
-              <option value="Reviewer">Reviewer (Scoped)</option>
-              <option value="Centre Operator">Centre Operator (Scoped)</option>
-              <option value="Auditor">Auditor (Read-Only)</option>
-            </select>
-            <div className="text-[11px] text-slate-500 leading-snug">
-              {userRole === 'Auditor'
-                ? 'Read-only inspection; edits & approvals blocked (HTTP 403).'
-                : isRestrictedRole
-                  ? `Restricted to ${centreScope} on backend APIs.`
-                  : 'Cross-centre operational & export access.'}
-            </div>
-          </div>
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-          <div className="font-medium text-slate-700">SYNTHETIC TEST DATA ONLY</div>
-          <div>SQLite · Tesseract.js · Masked Aadhaar</div>
-          <div className="text-[11px] text-slate-400">
-            eKYC Verified ≠ UIDAI/ABHA statutory auth
+        <nav className="p-3 space-y-1">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => handleSelectTab(item.id)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Active RBAC Role Selector */}
+        <div className="px-4 py-3 mx-3 mt-2 border border-slate-200 bg-slate-50 space-y-1.5">
+          <label htmlFor={isMobileDrawer ? 'rbac-role-mobile' : 'rbac-role'} className="block text-[11px] font-semibold text-slate-700">
+            Active Access Role (Backend ACL)
+          </label>
+          <select
+            id={isMobileDrawer ? 'rbac-role-mobile' : 'rbac-role'}
+            value={userRole}
+            onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+            className="w-full px-2 py-1.5 border border-slate-300 bg-white text-xs font-medium text-slate-800"
+          >
+            <option value="Central Administrator">Central Administrator</option>
+            <option value="Centre Manager">Centre Manager (Scoped)</option>
+            <option value="Reviewer">Reviewer (Scoped)</option>
+            <option value="Centre Operator">Centre Operator (Scoped)</option>
+            <option value="Auditor">Auditor (Read-Only)</option>
+          </select>
+          <div className="text-[11px] text-slate-500 leading-snug">
+            {userRole === 'Auditor'
+              ? 'Read-only inspection; edits & approvals blocked (HTTP 403).'
+              : isRestrictedRole
+                ? `Restricted to ${centreScope} on backend APIs.`
+                : 'Cross-centre operational & export access.'}
           </div>
         </div>
+      </div>
+
+      <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
+        <div className="font-medium text-slate-700">SYNTHETIC TEST DATA ONLY</div>
+        <div>8-Engine Local OCR · SQLite WAL · Masked PII</div>
+        <div className="text-[11px] text-slate-400">
+          eKYC Verified ≠ UIDAI/ABHA statutory auth
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900 overflow-x-clip">
+      {/* Desktop Fixed 256px Sidebar */}
+      <aside className="hidden lg:flex w-64 bg-white border-r border-slate-200 flex-col justify-between shrink-0">
+        {renderSidebarContent(false)}
       </aside>
+
+      {/* Mobile Slide-Over Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/40"
+            onClick={() => setMobileNavOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-white border-r border-slate-200 h-full flex flex-col justify-between overflow-y-auto shadow-xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Strict Three-Zone Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between gap-8">
-          <div className="text-sm font-semibold text-slate-900 whitespace-nowrap shrink-0">
-            KryptOCR <span className="text-slate-400 mx-1.5">/</span> {activeLabel}
+        {/* Responsive Three-Zone Top Bar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 shrink-0 cursor-pointer"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="text-sm font-semibold text-slate-900 truncate">
+              KryptOCR <span className="text-slate-400 mx-1">/</span> {activeLabel}
+            </div>
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-slate-600 whitespace-nowrap shrink-0">
-            <label htmlFor="centre-scope" className="text-slate-500">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs text-slate-600 shrink-0">
+            <label htmlFor="centre-scope" className="hidden sm:inline text-slate-500 whitespace-nowrap">
               Centre Scope
             </label>
             <select
               id="centre-scope"
               value={centreScope}
               onChange={(e) => handleScopeChange(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 bg-white text-xs font-medium text-slate-800"
+              className="px-2.5 sm:px-3 py-1.5 border border-slate-300 bg-white text-xs font-medium text-slate-800 max-w-[165px] sm:max-w-none truncate"
             >
               {!isRestrictedRole && <option value="All Centres">All Centres (Executive)</option>}
               {centres.map((c) => (
@@ -327,15 +377,17 @@ export default function App() {
           <div className="shrink-0">
             <a
               href="/api/export/excel"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              Export 26-Col Excel
+              <span>
+                Export <span className="hidden sm:inline">26-Col </span>Excel
+              </span>
             </a>
           </div>
         </header>
 
-        <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto min-w-0">
           {apiNotice && (
             <div className="mb-4 px-4 py-2.5 border border-amber-300 bg-amber-50 text-xs font-mono text-amber-900">
               {apiNotice}

@@ -39,8 +39,10 @@ import {
   buildApproachNoteMarkdown,
   buildOfflineTestMarkdown,
   buildProductionDockerZipBuffer,
+  getCompetitiveMoatAndIcpPlaybooks,
   getComplianceAndTraceability,
   getCostAndScalingModel,
+  getCostOptimizationAndSavings,
   getCsoTeamAndOpsPlan,
   getTechDecisionComparisons,
 } from './server/services/deliverablesBundle.ts';
@@ -328,6 +330,38 @@ async function startServer() {
     res.json({ batches: enrichedBatches });
   });
 
+  app.get('/api/batches/centre-trends', (_req: Request, res: Response) => {
+    try {
+      const rows = db.prepare(`
+        SELECT b.batch_id, b.started_at, t.training_centre,
+               COUNT(*) AS total,
+               SUM(CASE WHEN t.ekyc_status = 'Verified' THEN 1 ELSE 0 END) AS verified
+        FROM trainees t
+        JOIN batch_jobs b ON b.batch_id = t.batch_id
+        GROUP BY b.batch_id, t.training_centre
+        ORDER BY b.started_at ASC
+      `).all() as { batch_id: string; started_at: string; training_centre: string; total: number; verified: number }[];
+
+      const map = new Map<string, Record<string, string | number>>();
+      for (const r of rows) {
+        const key = r.batch_id;
+        let entry = map.get(key);
+        if (!entry) {
+          entry = {
+            batchId: r.batch_id,
+            date: r.started_at ? r.started_at.slice(5, 16).replace('T', ' ') : '2026-12-08',
+          };
+          map.set(key, entry);
+        }
+        const rate = r.total > 0 ? Math.round((r.verified / r.total) * 1000) / 10 : 0;
+        entry[r.training_centre] = rate;
+      }
+      res.json({ trends: Array.from(map.values()) });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   app.get('/api/batches/:batchId/export', async (req: Request, res: Response) => {
     const safeBatchId = String(req.params.batchId || 'LATEST').replace(/[^A-Za-z0-9_-]/g, '');
     const buf = await generateRefresherExcelBuffer();
@@ -357,6 +391,181 @@ async function startServer() {
     } catch (err) {
       const msg = (err as Error).message;
       res.status(msg.includes('not found') ? 404 : 500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/batches/:batchId/summary-csv', (req: Request, res: Response) => {
+    try {
+      const rawBatchId = String(req.params.batchId || '').trim();
+      if (!rawBatchId) {
+        res.status(400).json({ error: 'batchId is required.' });
+        return;
+      }
+      const batch = db.prepare('SELECT * FROM batch_jobs WHERE batch_id = ?').get(rawBatchId) as
+        | {
+            batch_id: string;
+            source_type: string;
+            ocr_engine?: string;
+            retry_parent_batch_id?: string | null;
+            worker_concurrency: number;
+            status: string;
+            total_forms: number;
+            processed_forms: number;
+            failed_jobs: number;
+            total_duration_ms: number;
+            avg_duration_ms: number;
+            started_at: string;
+            completed_at: string | null;
+          }
+        | undefined;
+      if (!batch) {
+        res.status(404).json({ error: `Batch ${rawBatchId} not found.` });
+        return;
+      }
+
+      const statusCounts = db
+        .prepare(
+          `SELECT
+            COUNT(*) AS trainees_in_batch,
+            SUM(CASE WHEN ekyc_status = 'Verified' THEN 1 ELSE 0 END) AS verified_count,
+            SUM(CASE WHEN ekyc_status = 'Pending review' THEN 1 ELSE 0 END) AS pending_count,
+            SUM(CASE WHEN ekyc_status = 'Failed' THEN 1 ELSE 0 END) AS failed_count,
+            ROUND(AVG(overall_ocr_confidence), 2) AS avg_ocr_confidence
+           FROM trainees WHERE batch_id = ?`
+        )
+        .get(rawBatchId) as {
+        trainees_in_batch: number;
+        verified_count: number | null;
+        pending_count: number | null;
+        failed_count: number | null;
+        avg_ocr_confidence: number | null;
+      };
+
+      let docMetrics = db
+        .prepare('SELECT doc_type, docs_processed, avg_ms, min_ms, max_ms, total_ms FROM batch_doc_metrics WHERE batch_id = ? ORDER BY doc_type ASC')
+        .all(rawBatchId) as {
+        doc_type: string;
+        docs_processed: number;
+        avg_ms: number;
+        min_ms: number;
+        max_ms: number;
+        total_ms: number;
+      }[];
+
+      if (docMetrics.length === 0) {
+        docMetrics = db
+          .prepare(
+            `SELECT o.doc_type,
+                    COUNT(*) AS docs_processed,
+                    ROUND(AVG(o.processing_ms), 1) AS avg_ms,
+                    MIN(o.processing_ms) AS min_ms,
+                    MAX(o.processing_ms) AS max_ms,
+                    SUM(o.processing_ms) AS total_ms
+             FROM ocr_extractions o
+             JOIN trainees t ON t.form_id = o.form_id
+             WHERE t.batch_id = ?
+             GROUP BY o.doc_type
+             ORDER BY o.doc_type ASC`
+          )
+          .all(rawBatchId) as typeof docMetrics;
+      }
+
+      const exceptions = db
+        .prepare(
+          `SELECT v.form_id, v.training_centre, v.field_name, v.exception_category,
+                  v.severity, v.validation_rule, v.review_status, v.reason
+           FROM validation_exceptions v
+           JOIN trainees t ON t.form_id = v.form_id
+           WHERE t.batch_id = ?
+           ORDER BY CASE v.severity WHEN 'Critical' THEN 0 ELSE 1 END, v.sr_no ASC`
+        )
+        .all(rawBatchId) as Record<string, unknown>[];
+
+      const escCsv = (val: unknown): string => {
+        const str = val === null || val === undefined ? '' : String(val);
+        if (/[",\r\n]/.test(str)) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      };
+
+      const successRatePct =
+        batch.total_forms > 0 ? Math.round((batch.processed_forms / batch.total_forms) * 1000) / 10 : 0;
+
+      const lines: string[] = [];
+      lines.push('SECTION,METRIC,VALUE');
+      const summaryRows: [string, string | number][] = [
+        ['Batch ID', batch.batch_id],
+        ['Status', batch.status],
+        ['Source Type', batch.source_type],
+        ['OCR Engine', batch.ocr_engine || 'tesseract_local'],
+        ['Retry Parent Batch', batch.retry_parent_batch_id || 'None'],
+        ['Worker Concurrency', batch.worker_concurrency],
+        ['Total Forms', batch.total_forms],
+        ['Processed Forms', batch.processed_forms],
+        ['Failed Jobs', batch.failed_jobs],
+        ['Completion Success Rate (%)', successRatePct],
+        ['Total Duration (ms)', Math.round(batch.total_duration_ms || 0)],
+        ['Avg Duration Per Form (ms)', Math.round(batch.avg_duration_ms || 0)],
+        ['Trainees Matched in DB', statusCounts.trainees_in_batch || 0],
+        ['eKYC Verified Count', statusCounts.verified_count || 0],
+        ['eKYC Pending Review Count', statusCounts.pending_count || 0],
+        ['eKYC Failed Count', statusCounts.failed_count || 0],
+        ['Avg OCR Confidence (%)', statusCounts.avg_ocr_confidence ?? 0],
+        ['Validation Exceptions Count', exceptions.length],
+        ['Started At (UTC)', batch.started_at],
+        ['Completed At (UTC)', batch.completed_at || 'In progress'],
+        ['Exported At (UTC)', new Date().toISOString()],
+      ];
+      for (const [k, v] of summaryRows) {
+        lines.push(['BATCH_SUMMARY', escCsv(k), escCsv(v)].join(','));
+      }
+
+      lines.push('');
+      lines.push('DOCUMENT_LATENCY,Document Type,Docs Processed,Avg (ms),Min (ms),Max (ms),Total (ms)');
+      for (const m of docMetrics) {
+        lines.push(
+          [
+            'DOC_METRIC',
+            escCsv(m.doc_type),
+            escCsv(m.docs_processed),
+            escCsv(Math.round(m.avg_ms || 0)),
+            escCsv(Math.round(m.min_ms || 0)),
+            escCsv(Math.round(m.max_ms || 0)),
+            escCsv(Math.round(m.total_ms || 0)),
+          ].join(',')
+        );
+      }
+
+      lines.push('');
+      lines.push(
+        'EXCEPTION_LOG,Form ID,Training Centre,Field Name,Category,Severity,Validation Rule,Review Status,Reason'
+      );
+      for (const ex of exceptions) {
+        lines.push(
+          [
+            'EXCEPTION',
+            escCsv(ex.form_id),
+            escCsv(ex.training_centre),
+            escCsv(ex.field_name),
+            escCsv(ex.exception_category),
+            escCsv(ex.severity),
+            escCsv(ex.validation_rule),
+            escCsv(ex.review_status),
+            escCsv(ex.reason),
+          ].join(',')
+        );
+      }
+
+      const safeBatchId = rawBatchId.replace(/[^A-Za-z0-9_-]/g, '');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="KryptOCR_Batch_Summary_${safeBatchId || 'BATCH'}.csv"`
+      );
+      res.send(lines.join('\r\n'));
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
     }
   });
 
@@ -2127,6 +2336,8 @@ async function startServer() {
       decisions: getTechDecisionComparisons(),
       governance: getComplianceAndTraceability(),
       csoTeamAndOps: getCsoTeamAndOpsPlan(),
+      costOptimization: getCostOptimizationAndSavings(),
+      moatAndIcp: getCompetitiveMoatAndIcpPlaybooks(),
       approachNoteMarkdown: buildApproachNoteMarkdown(),
       offlineTestMarkdown: buildOfflineTestMarkdown(),
     });
@@ -2212,6 +2423,7 @@ async function startServer() {
         '/api/health': { get: { summary: 'System health & offline mode check' } },
         '/api/batches': { get: { summary: 'List historical batches with per-doc latency breakdown' } },
         '/api/batches/{batchId}/summary-pdf': { get: { summary: 'Download executive PDF summary of batch statistics and error logs' } },
+        '/api/batches/{batchId}/summary-csv': { get: { summary: 'Download CSV summary statistics, latency breakdown, and exception logs for a specific batch' } },
         '/api/bench/run': { get: { summary: 'Run server-side SQLite/throughput benchmark probe' } },
         '/api/batches/run-50': { post: { summary: 'Generate & process 50 synthetic trainee document sets with selectable OCR engine' } },
         '/api/batches/retry-failed': { post: { summary: 'Selectively retry failed/pending records with chosen OCR engine' } },
@@ -2249,6 +2461,7 @@ async function startServer() {
         <li><code>POST /api/batches/run-50</code> — Run 50-form synthetic OCR + validation batch (selectable engine)</li>
         <li><code>POST /api/batches/retry-failed</code> — Selective retry of failed/pending records</li>
         <li><code>GET /api/batches/:batchId/summary-pdf</code> — Download PDF summary of batch stats and error logs</li>
+        <li><code>GET /api/batches/:batchId/summary-csv</code> — Export CSV summary statistics, doc latencies, and exceptions</li>
         <li><code>GET /api/bench/run</code> — Live server latency, throughput, and RSS memory benchmark</li>
         <li><code>POST /api/ocr/switch</code> — Switch OCR engine on a trainee document (Tesseract, PaddleOCR, EasyOCR, docTR, Surya, Marker, Kraken)</li>
         <li><code>POST /api/ocr/compare</code> — Multi-engine side-by-side benchmark persisted to SQLite</li>
