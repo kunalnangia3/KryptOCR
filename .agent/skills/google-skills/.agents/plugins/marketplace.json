@@ -1,0 +1,262 @@
+{
+  "name": "google-plugins",
+  "interface": {
+    "displayName": "Google Plugins"
+  },
+  "plugins": [
+    {
+      "name": "alloydb",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/alloydb-plugin.git",
+        "ref": "0.2.0"
+      },
+      "description": "Create, connect, and interact with an AlloyDB for PostgreSQL database and data.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "alloydb-omni",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/alloydb-omni-plugin.git",
+        "ref": "0.2.2"
+      },
+      "description": "Create, connect, and interact with an AlloyDB Omni database and data.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "bigquery",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/bigquery-data-analytics-plugin.git",
+        "ref": "0.2.5"
+      },
+      "description": "Data Analytics skills for BigQuery.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data Warehousing & Data Lakes"
+    },
+    {
+      "name": "bigtable",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/cloud-bigtable-ecosystem.git",
+        "ref": "v0.4.0"
+      },
+      "description": "Connect, query, and interact with Cloud Bigtable.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "cloud-sql-mysql",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/cloud-sql-mysql-plugin.git",
+        "ref": "0.2.0"
+      },
+      "description": "Connect and interact with a Cloud SQL for MySQL database and data.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "cloud-sql-postgresql",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/cloud-sql-postgresql-plugin.git",
+        "ref": "0.4.0"
+      },
+      "description": "Create, connect, and interact with a Cloud SQL for PostgreSQL database and data.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "cloud-sql-sqlserver",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/cloud-sql-sqlserver-plugin.git",
+        "ref": "0.2.0"
+      },
+      "description": "Connect to Cloud SQL for SQL Server.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "data-agent-kit",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/data-agent-kit-plugin.git",
+        "ref": "1.0.0"
+      },
+      "description": "This plugin provides a specialized suite of skills for data engineers and database practitioners working on Google Cloud. It acts as an expert assistant, allowing you to use natural language prompts in your preferred coding agent to architect complex data pipelines, transform data with dbt, write Spark and BigQuery SQL notebooks, and orchestrate end-to-end workflows across GCP's data ecosystem.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "dataproc",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/dataproc-plugin.git",
+        "ref": "0.1.0"
+      },
+      "description": "Skills for Dataproc.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data Processing & ETL"
+    },
+    {
+      "name": "db-context-engineering",
+      "source": {
+        "source": "git-subdir",
+        "url": "GoogleCloudPlatform/db-context-enrichment",
+        "path": "plugin",
+        "ref": "v0.7.2"
+      },
+      "description": "Context Engineering Agent for generating and maintaining QueryData / Conversational Analytics API context sets (templates, facets, value searches) for natural language to SQL tasks. Works with AlloyDB, Cloud SQL for MySQL, Cloud SQL for PostgreSQL, and Spanner."
+    },
+    {
+      "name": "firestore-native",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/firestore-native-plugin.git",
+        "ref": "0.3.4"
+      },
+      "description": "Connect and interact with Cloud Firestore.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "google-cloud-developer",
+      "source": "./plugins/cloud/google-cloud-developer",
+      "description": "Core Google Cloud guidance for coding agents: first-project onboarding, authentication and credential selection, and safety-critical validation for gcloud CLI commands. Includes the Google Developer Knowledge MCP server for grounded, up-to-date Google Cloud documentation.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Cloud Platform"
+    },
+    {
+      "name": "google-cloud-storage",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/google-cloud-storage-plugin.git",
+        "ref": "3.0.1"
+      },
+      "description": "Vetted Google Cloud Storage skills for your coding agent.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Storage"
+    },
+    {
+      "name": "google-home-developer",
+      "source": "./plugins/home/google-home-developer",
+      "description": "Search official Google Home, Matter, and OpenThread documentation and query smart home user feedback integration diagnostics through the Google Home Developer MCP server.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "knowledge-catalog",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/knowledge-catalog-plugin.git",
+        "ref": "0.5.4"
+      },
+      "description": "Skills for Knowledge Catalog.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data Governance & Management"
+    },
+    {
+      "name": "looker",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/looker-plugin.git",
+        "ref": "0.3.11"
+      },
+      "description": "Connect to Looker.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Business Intelligence & Analytics"
+    },
+    {
+      "name": "oracledb",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/oracledb-plugin.git",
+        "ref": "0.2.7"
+      },
+      "description": "Connect, query, and interact with Oracle Databases and their data within Gemini CLI.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "spanner",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/spanner-plugin.git",
+        "ref": "0.3.6"
+      },
+      "description": "Connect and interact with Spanner data using natural language.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Databases"
+    },
+    {
+      "name": "sre",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/GoogleCloudPlatform/sre-plugin.git",
+        "ref": "0.1.25"
+      },
+      "description": "Site Reliability Engineering (SRE) skills for Google Cloud incident investigations, SLO management, Cloud Monitoring graphs, log auditing, and postmortems.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Monitoring & Observability"
+    }
+  ]
+}

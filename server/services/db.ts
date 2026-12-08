@@ -29,6 +29,7 @@ function initSchema(db: Database.Database) {
       batch_id TEXT PRIMARY KEY,
       idempotency_key TEXT UNIQUE NOT NULL,
       source_type TEXT NOT NULL,
+      ocr_engine TEXT NOT NULL DEFAULT 'tesseract_local',
       status TEXT NOT NULL,
       total_forms INTEGER NOT NULL DEFAULT 0,
       processed_forms INTEGER NOT NULL DEFAULT 0,
@@ -240,10 +241,93 @@ function initSchema(db: Database.Database) {
       latency_ms INTEGER NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS batch_doc_metrics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id TEXT NOT NULL,
+      doc_type TEXT NOT NULL,
+      docs_processed INTEGER NOT NULL DEFAULT 0,
+      avg_ms REAL NOT NULL DEFAULT 0,
+      max_ms INTEGER NOT NULL DEFAULT 0,
+      min_ms INTEGER NOT NULL DEFAULT 0,
+      total_ms INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_digest_configs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      centre_name TEXT NOT NULL,
+      manager_name TEXT NOT NULL,
+      manager_email TEXT NOT NULL,
+      schedule_time TEXT NOT NULL DEFAULT '08:30',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      include_critical_only INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(centre_name, manager_email)
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_digest_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      digest_date TEXT NOT NULL,
+      centre_name TEXT NOT NULL,
+      recipient_email TEXT NOT NULL,
+      recipient_name TEXT NOT NULL,
+      total_forms INTEGER NOT NULL DEFAULT 0,
+      verified_count INTEGER NOT NULL DEFAULT 0,
+      pending_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      success_rate_pct REAL NOT NULL DEFAULT 0,
+      critical_exceptions_count INTEGER NOT NULL DEFAULT 0,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      body_html TEXT NOT NULL,
+      delivery_status TEXT NOT NULL,
+      sent_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS review_annotations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      form_id TEXT NOT NULL,
+      doc_type TEXT NOT NULL,
+      field_key TEXT NOT NULL,
+      x_pct REAL NOT NULL,
+      y_pct REAL NOT NULL,
+      w_pct REAL NOT NULL,
+      h_pct REAL NOT NULL,
+      label TEXT NOT NULL,
+      reviewer_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ocr_benchmark_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      form_id TEXT NOT NULL,
+      engine_id TEXT NOT NULL,
+      engine_label TEXT NOT NULL,
+      doc_type TEXT NOT NULL DEFAULT 'Refresher Form',
+      doc_confidence REAL NOT NULL DEFAULT 0,
+      processing_ms INTEGER NOT NULL DEFAULT 0,
+      extracted_fields_count INTEGER NOT NULL DEFAULT 0,
+      sample_fields_json TEXT NOT NULL,
+      raw_preview_text TEXT NOT NULL,
+      raw_markdown TEXT,
+      status TEXT NOT NULL,
+      error_message TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_trainees_centre_status ON trainees(training_centre, ekyc_status);
+    CREATE INDEX IF NOT EXISTS idx_trainees_batch_id ON trainees(batch_id);
+    CREATE INDEX IF NOT EXISTS idx_exceptions_centre_form ON validation_exceptions(training_centre, form_id);
+    CREATE INDEX IF NOT EXISTS idx_ocr_form_doctype ON ocr_extractions(form_id, doc_type);
+    CREATE INDEX IF NOT EXISTS idx_audit_form_ts ON audit_history(form_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_batch_doc_metrics_batch ON batch_doc_metrics(batch_id);
+    CREATE INDEX IF NOT EXISTS idx_ocr_bench_form ON ocr_benchmark_runs(form_id, created_at);
   `);
 
-  // Non-destructive column migrations for pre-existing dbskills.db databases
-  const ocrMigrations = [
+  // Non-destructive column migrations for pre-existing databases
+  const schemaMigrations = [
     'ALTER TABLE ocr_extractions ADD COLUMN source_doc_id TEXT',
     'ALTER TABLE ocr_extractions ADD COLUMN original_filename TEXT',
     'ALTER TABLE ocr_extractions ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0',
@@ -255,13 +339,38 @@ function initSchema(db: Database.Database) {
     'ALTER TABLE ocr_extractions ADD COLUMN accepted_value_json TEXT',
     'ALTER TABLE ocr_extractions ADD COLUMN bbox_summary_json TEXT',
     'ALTER TABLE ocr_extractions ADD COLUMN classification_confidence REAL NOT NULL DEFAULT 98.0',
+    'ALTER TABLE batch_jobs ADD COLUMN retry_parent_batch_id TEXT',
+    "ALTER TABLE batch_jobs ADD COLUMN ocr_engine TEXT NOT NULL DEFAULT 'tesseract_local'",
   ];
-  for (const sql of ocrMigrations) {
+  for (const sql of schemaMigrations) {
     try {
       db.exec(sql);
     } catch {
       // Column already exists
     }
+  }
+
+  seedDigestDefaults(db);
+}
+
+function seedDigestDefaults(db: Database.Database) {
+  const count = db.prepare('SELECT COUNT(*) as c FROM daily_digest_configs').get() as { c: number };
+  if (count.c > 0) return;
+
+  const now = new Date().toISOString();
+  const defaults = [
+    { centre: 'Kharghar Navi Mumbai', name: 'Rajesh Kulkarni (CM)', email: 'cm.kharghar@kryptocr.local', time: '08:30' },
+    { centre: 'Pune Pimpri-Chinchwad', name: 'Sneha Deshmukh (CM)', email: 'cm.pune@kryptocr.local', time: '08:30' },
+    { centre: 'Bengaluru Peenya', name: 'Karthik Rao (CM)', email: 'cm.bengaluru@kryptocr.local', time: '08:30' },
+    { centre: 'All Centres', name: 'Central Operations Director', email: 'ops.director@kryptocr.local', time: '09:00' },
+  ];
+  const stmt = db.prepare(`
+    INSERT OR IGNORE INTO daily_digest_configs
+      (centre_name, manager_name, manager_email, schedule_time, enabled, include_critical_only, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 1, 0, ?, ?)
+  `);
+  for (const d of defaults) {
+    stmt.run(d.centre, d.name, d.email, d.time, now, now);
   }
 }
 

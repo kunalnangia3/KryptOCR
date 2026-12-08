@@ -5,8 +5,89 @@ export type NavTab =
   | 'review'
   | 'excel'
   | 'rag'
+  | 'digest'
   | 'audit'
   | 'deliverables';
+
+export interface BatchDocMetric {
+  batch_id: string;
+  doc_type: string;
+  docs_processed: number;
+  avg_ms: number;
+  max_ms: number;
+  min_ms: number;
+  total_ms: number;
+}
+
+export interface BatchJobHistoryItem {
+  batch_id: string;
+  idempotency_key: string;
+  source_type: string;
+  status: string;
+  total_forms: number;
+  processed_forms: number;
+  failed_jobs: number;
+  retry_count?: number;
+  retry_parent_batch_id?: string | null;
+  worker_concurrency: number;
+  ocr_engine?: string;
+  total_duration_ms: number;
+  avg_duration_ms: number;
+  started_at: string;
+  completed_at: string | null;
+  docMetrics?: BatchDocMetric[];
+}
+
+export interface OcrSwitchResult {
+  formId?: string;
+  engineId: string;
+  engineLabel: string;
+  status: 'ok' | 'skipped_or_blocked';
+  docType?: string;
+  docConfidence?: number;
+  processingMs?: number;
+  extractedFieldsCount?: number;
+  bboxCount?: number;
+  preprocessingProfile?: string;
+  sampleFields?: Record<string, string>;
+  fields?: Record<string, string>;
+  fieldConfidences?: Record<string, number>;
+  rawPreviewText?: string;
+  rawLayoutMarkdown?: string;
+  fallbackTrail?: string[];
+  appliedToRecord?: boolean;
+  error?: string;
+}
+
+export interface OcrBenchmarkRow {
+  id: number;
+  form_id: string;
+  engine_id: string;
+  engine_label: string;
+  doc_type: string;
+  doc_confidence: number;
+  processing_ms: number;
+  extracted_fields_count: number;
+  sample_fields_json: string;
+  raw_preview_text: string;
+  raw_markdown: string;
+  status: string;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface CentreFailureDrilldown {
+  centre: string;
+  totalFlagged: number;
+  failedCount: number;
+  pendingCount: number;
+  rootCauseBreakdown: {
+    exception_category: string;
+    severity: string;
+    count: number;
+  }[];
+  records: (TraineeRecord & { exceptions: ValidationException[] })[];
+}
 
 export type UserRole =
   | 'Central Administrator'
@@ -79,6 +160,7 @@ export interface BatchProgress {
   failedJobs: number;
   retryCount: number;
   workerConcurrency: number;
+  ocrEngine?: string;
   totalDurationMs: number;
   avgDurationMs: number;
   lastUpdated: string;

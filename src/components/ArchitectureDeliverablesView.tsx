@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Download, ExternalLink, Play } from 'lucide-react';
+import { ArrowUpRight, Cloud, Download, ExternalLink, Play } from 'lucide-react';
+import { NavTab } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
 interface AutomatedTestCase {
@@ -104,7 +105,11 @@ interface DeliverablesPayload {
   offlineTestMarkdown: string;
 }
 
-export const ArchitectureDeliverablesView: React.FC = () => {
+interface Props {
+  onOpenTab?: (tab: NavTab) => void;
+}
+
+export const ArchitectureDeliverablesView: React.FC<Props> = ({ onOpenTab }) => {
   const [data, setData] = useState<DeliverablesPayload | null>(null);
   const [subTab, setSubTab] = useState<'workflow' | 'scaling' | 'decisions' | 'compliance' | 'ops' | 'docs'>('workflow');
   const [testSuite, setTestSuite] = useState<{
@@ -199,6 +204,26 @@ export const ArchitectureDeliverablesView: React.FC = () => {
             <ExternalLink className="w-3.5 h-3.5" />
             OpenAPI Docs
           </a>
+          {onOpenTab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenTab('operations')}
+                className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                Batch Ops
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab('digest')}
+                className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                Daily Digest
+              </button>
+            </>
+          )}
         </div>
       </div>
 

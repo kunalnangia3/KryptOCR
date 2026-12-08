@@ -20,9 +20,21 @@ import {
   VALIDATION_POLICY,
 } from './server/config/masters.ts';
 import { evaluateAgainstGroundTruth } from './server/services/accuracyEvaluator.ts';
-import { getLiveBatchProgress, isBatchRunning, runFull50FormBatch } from './server/services/batchProcessor.ts';
+import {
+  getLiveBatchProgress,
+  isBatchRunning,
+  retryFailedBatchForms,
+  runFull50FormBatch,
+} from './server/services/batchProcessor.ts';
 import { buildCloudflareZipBuffer } from './server/services/cloudflareBundle.ts';
 import { getDb } from './server/services/db.ts';
+import {
+  buildCentreDigestPayload,
+  buildEmlFromDigestLog,
+  DigestLogRow,
+  dispatchDailyDigests,
+  startDailyDigestScheduler,
+} from './server/services/digestService.ts';
 import {
   buildApproachNoteMarkdown,
   buildOfflineTestMarkdown,
@@ -72,6 +84,30 @@ const CENTRE_RESTRICTED_ROLES = new Set([
   'Centre Coordinator',
 ]);
 
+const VALID_OCR_ENGINES = new Set<OcrEngineId>([
+  'auto_router',
+  'tesseract_local',
+  'paddleocr_local',
+  'easyocr_local',
+  'doctr_local',
+  'surya_local',
+  'marker_olmocr_local',
+  'kraken_local',
+  'llmwhisperer_api',
+  'gemini_vision_ocr',
+]);
+
+function resolveOcrEngine(raw: unknown, fallback: OcrEngineId = 'tesseract_local'): OcrEngineId {
+  if (typeof raw === 'string' && VALID_OCR_ENGINES.has(raw as OcrEngineId)) {
+    return raw as OcrEngineId;
+  }
+  return fallback;
+}
+
+function maskAadhaarInText(text: string): string {
+  return text.replace(/\b(\d{4})[\s-]?(\d{4})[\s-]?(\d{4})\b/g, 'XXXX-XXXX-$3');
+}
+
 function getRequestAcl(req: Request) {
   const role =
     typeof req.headers['x-user-role'] === 'string' && req.headers['x-user-role'].trim()
@@ -90,6 +126,7 @@ function getRequestAcl(req: Request) {
 
 async function startServer() {
   const db = getDb();
+  startDailyDigestScheduler();
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
@@ -202,27 +239,93 @@ async function startServer() {
   });
 
   app.get('/api/batches', (_req: Request, res: Response) => {
-    const batches = db.prepare('SELECT * FROM batch_jobs ORDER BY started_at DESC').all();
-    res.json({ batches });
+    const batches = db.prepare('SELECT * FROM batch_jobs ORDER BY started_at DESC').all() as Record<string, unknown>[];
+    const docMetrics = db
+      .prepare('SELECT * FROM batch_doc_metrics ORDER BY created_at ASC, doc_type ASC')
+      .all() as {
+      batch_id: string;
+      doc_type: string;
+      docs_processed: number;
+      avg_ms: number;
+      max_ms: number;
+      min_ms: number;
+      total_ms: number;
+    }[];
+
+    // Fallback synthesis from ocr_extractions if older batch_jobs lack batch_doc_metrics rows
+    const metricsByBatch = new Map<string, typeof docMetrics>();
+    for (const m of docMetrics) {
+      const list = metricsByBatch.get(m.batch_id) || [];
+      list.push(m);
+      metricsByBatch.set(m.batch_id, list);
+    }
+
+    const fallbackAgg = db
+      .prepare(`
+        SELECT t.batch_id, o.doc_type,
+               COUNT(*) AS docs_processed,
+               ROUND(AVG(o.processing_ms), 1) AS avg_ms,
+               MAX(o.processing_ms) AS max_ms,
+               MIN(o.processing_ms) AS min_ms,
+               SUM(o.processing_ms) AS total_ms
+        FROM ocr_extractions o
+        JOIN trainees t ON t.form_id = o.form_id
+        GROUP BY t.batch_id, o.doc_type
+      `)
+      .all() as {
+      batch_id: string;
+      doc_type: string;
+      docs_processed: number;
+      avg_ms: number;
+      max_ms: number;
+      min_ms: number;
+      total_ms: number;
+    }[];
+
+    for (const row of fallbackAgg) {
+      if (!metricsByBatch.has(row.batch_id)) {
+        metricsByBatch.set(row.batch_id, []);
+      }
+      const existing = metricsByBatch.get(row.batch_id)!;
+      if (!existing.some((x) => x.doc_type === row.doc_type)) {
+        existing.push(row);
+      }
+    }
+
+    const enrichedBatches = batches.map((b) => {
+      const bid = String(b.batch_id);
+      return {
+        ...b,
+        docMetrics: metricsByBatch.get(bid) || [],
+      };
+    });
+
+    res.json({ batches: enrichedBatches });
   });
 
   app.get('/api/batches/:batchId/export', async (req: Request, res: Response) => {
-    const { batchId } = req.params;
+    const safeBatchId = String(req.params.batchId || 'LATEST').replace(/[^A-Za-z0-9_-]/g, '');
     const buf = await generateRefresherExcelBuffer();
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
-    res.setHeader('Content-Disposition', `attachment; filename="KryptOCR_Batch_${batchId}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="KryptOCR_Batch_${safeBatchId}.xlsx"`);
     res.send(buf);
   });
 
   app.post('/api/batches/run-50', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot start OCR batches.' });
+      return;
+    }
     try {
       const idempotencyKey =
         typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined;
+      const ocrEngine = resolveOcrEngine(req.body?.ocrEngine, 'tesseract_local');
       if (!isBatchRunning()) {
-        void runFull50FormBatch(idempotencyKey).catch((err) => {
+        void runFull50FormBatch(idempotencyKey, ocrEngine).catch((err) => {
           console.error('Background 50-form batch error:', err);
         });
       }
@@ -233,6 +336,119 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
+  });
+
+  app.post('/api/batches/retry-failed', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot trigger batch retries.' });
+      return;
+    }
+    try {
+      const parentBatchId =
+        typeof req.body?.batchId === 'string' && req.body.batchId.trim()
+          ? req.body.batchId.trim()
+          : 'ALL';
+      const includePending = Boolean(req.body?.includePending);
+      const ocrEngine = resolveOcrEngine(req.body?.ocrEngine, 'tesseract_local');
+      const requestedCentre =
+        typeof req.body?.centreScope === 'string' && req.body.centreScope.trim()
+          ? req.body.centreScope.trim()
+          : acl.isRestricted
+            ? acl.scope
+            : 'All Centres';
+
+      if (acl.isRestricted && requestedCentre !== acl.scope) {
+        res.status(403).json({
+          error: `Forbidden: Role "${acl.role}" scoped to "${acl.scope}" cannot retry "${requestedCentre}".`,
+        });
+        return;
+      }
+
+      if (!isBatchRunning()) {
+        void retryFailedBatchForms({
+          parentBatchId,
+          includePending,
+          centreScope: requestedCentre,
+          idempotencyKey:
+            typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
+          ocrEngine,
+        }).catch((err) => {
+          console.error('Selective retry failed batch error:', err);
+        });
+      }
+      setTimeout(() => {
+        res.status(202).json(getLiveBatchProgress());
+      }, 25);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Training Centre Failure Root-Cause Drill-Down API
+  app.get('/api/centres/:centre/failures', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    const centre = decodeURIComponent(String(req.params.centre || ''));
+    if (acl.isRestricted && centre !== acl.scope) {
+      res.status(403).json({
+        error: `Forbidden: Role "${acl.role}" scoped to "${acl.scope}" cannot drill into "${centre}".`,
+      });
+      return;
+    }
+
+    const trainees = db
+      .prepare(
+        `SELECT sr_no, form_id, batch_id, training_centre, location, name, aadhaar_masked,
+                aadhaar_verhoeff_valid, dob, gender, annual_income, contact_no,
+                dl_no, dl_type, license_expiry_date, days_to_expiry, dependents,
+                owner_driver, abha_no, email, ekyc_status, ekyc_remarks,
+                has_aadhaar_doc, has_dl_doc, doc_quality, overall_ocr_confidence,
+                processing_time_ms, human_reviewed, reviewer_id, reviewed_at
+         FROM trainees
+         WHERE training_centre = ? AND ekyc_status IN ('Failed', 'Pending review')
+         ORDER BY CASE ekyc_status WHEN 'Failed' THEN 0 ELSE 1 END, sr_no ASC`
+      )
+      .all(centre) as Record<string, unknown>[];
+
+    const exceptions = db
+      .prepare(
+        `SELECT * FROM validation_exceptions
+         WHERE training_centre = ?
+         ORDER BY CASE severity WHEN 'Critical' THEN 0 ELSE 1 END, sr_no ASC`
+      )
+      .all(centre) as Record<string, unknown>[];
+
+    const rootCauseBreakdown = db
+      .prepare(
+        `SELECT exception_category, severity, COUNT(*) as count
+         FROM validation_exceptions
+         WHERE training_centre = ?
+         GROUP BY exception_category, severity
+         ORDER BY count DESC`
+      )
+      .all(centre);
+
+    const exByForm = new Map<string, Record<string, unknown>[]>();
+    for (const ex of exceptions) {
+      const fId = String(ex.form_id);
+      const list = exByForm.get(fId) || [];
+      list.push(ex);
+      exByForm.set(fId, list);
+    }
+
+    const records = trainees.map((t) => ({
+      ...t,
+      exceptions: exByForm.get(String(t.form_id)) || [],
+    }));
+
+    res.json({
+      centre,
+      totalFlagged: records.length,
+      failedCount: records.filter((r: Record<string, unknown>) => r.ekyc_status === 'Failed').length,
+      pendingCount: records.filter((r: Record<string, unknown>) => r.ekyc_status === 'Pending review').length,
+      rootCauseBreakdown,
+      records,
+    });
   });
 
   // Multi-Engine OCR Catalog, Local Sidecar (:8001) Controls & Side-by-Side Engine Comparison
@@ -273,11 +489,30 @@ async function startServer() {
     }
   });
 
+  app.get('/api/ocr/benchmarks', (req: Request, res: Response) => {
+    const formId = typeof req.query.formId === 'string' ? path.basename(req.query.formId.trim()) : '';
+    const rows = formId
+      ? db
+          .prepare('SELECT * FROM ocr_benchmark_runs WHERE form_id = ? ORDER BY id DESC LIMIT 40')
+          .all(formId)
+      : db.prepare('SELECT * FROM ocr_benchmark_runs ORDER BY id DESC LIMIT 40').all();
+    res.json({ benchmarks: rows });
+  });
+
   app.post('/api/ocr/compare', async (req: Request, res: Response) => {
     try {
       const {
-        formId = 'DBS-2026-0001',
-        engines = ['tesseract_local', 'auto_router', 'paddleocr_local', 'doctr_local', 'llmwhisperer_api'],
+        formId,
+        engines = [
+          'tesseract_local',
+          'auto_router',
+          'paddleocr_local',
+          'easyocr_local',
+          'doctr_local',
+          'surya_local',
+          'marker_olmocr_local',
+          'kraken_local',
+        ],
         userAuthorizedExternalAi = false,
       } = req.body as {
         formId?: string;
@@ -285,15 +520,34 @@ async function startServer() {
         userAuthorizedExternalAi?: boolean;
       };
 
-      const safeFormId = path.basename(String(formId));
-      const formImg = path.join(DOCS_DIR, `${safeFormId}_form.png`);
+      let safeFormId = formId ? path.basename(String(formId)) : 'DBS-2026-0001';
+      let formImg = path.join(DOCS_DIR, `${safeFormId}_form.png`);
+      if (!fs.existsSync(formImg)) {
+        const firstRow = db.prepare('SELECT form_id FROM trainees ORDER BY sr_no ASC LIMIT 1').get() as
+          | { form_id: string }
+          | undefined;
+        if (firstRow) {
+          safeFormId = path.basename(firstRow.form_id);
+          formImg = path.join(DOCS_DIR, `${safeFormId}_form.png`);
+        }
+      }
       if (!fs.existsSync(formImg)) {
         res.status(404).json({ error: `Document scan ${safeFormId}_form.png not found. Run 50-form batch first.` });
         return;
       }
 
+      const nowIso = new Date().toISOString();
+      const insertBench = db.prepare(`
+        INSERT INTO ocr_benchmark_runs (
+          form_id, engine_id, engine_label, doc_type, doc_confidence, processing_ms,
+          extracted_fields_count, sample_fields_json, raw_preview_text, raw_markdown,
+          status, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
       const comparisons = [];
-      for (const eng of engines) {
+      for (const rawEng of Array.isArray(engines) ? engines : []) {
+        const eng = resolveOcrEngine(rawEng, 'tesseract_local');
         try {
           const r = await runMultiEngineOcr({
             engineId: eng,
@@ -301,6 +555,35 @@ async function startServer() {
             outName: `${safeFormId}_cmp_${eng}.png`,
             userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
           });
+          const sampleFields = {
+            name: r.fields.name || '',
+            aadhaar_no: maskAadhaarInText(r.fields.aadhaar_no || r.rawFields.aadhaar_no || ''),
+            dob: r.fields.dob || '',
+            dl_no: r.fields.dl_no || '',
+            dl_type: r.fields.dl_type || '',
+            license_expiry_date: r.fields.license_expiry_date || '',
+            contact_no: r.fields.contact_no || '',
+            annual_income: r.fields.annual_income || '',
+          };
+          const rawPreviewText = maskAadhaarInText(r.rawText || '').slice(0, 1400);
+          const rawLayoutMarkdown = maskAadhaarInText(r.rawLayoutMarkdown || r.rawText || '').slice(0, 1800);
+
+          insertBench.run(
+            safeFormId,
+            eng,
+            r.engineLabel,
+            r.docType,
+            r.docConfidence,
+            r.processingMs,
+            Object.keys(r.fields).length,
+            JSON.stringify(sampleFields),
+            rawPreviewText,
+            rawLayoutMarkdown,
+            'ok',
+            null,
+            nowIso
+          );
+
           comparisons.push({
             engineId: eng,
             engineLabel: r.engineLabel,
@@ -309,19 +592,35 @@ async function startServer() {
             docConfidence: r.docConfidence,
             processingMs: r.processingMs,
             extractedFieldsCount: Object.keys(r.fields).length,
-            sampleFields: {
-              name: r.fields.name || '',
-              dob: r.fields.dob || '',
-              dl_no: r.fields.dl_no || '',
-            },
+            bboxCount: r.bboxSummary.length,
+            preprocessingProfile: r.preprocessingProfile,
+            sampleFields,
+            rawPreviewText,
+            rawLayoutMarkdown,
             fallbackTrail: r.fallbackTrail,
           });
         } catch (err) {
+          const errMsg = (err as Error).message;
+          insertBench.run(
+            safeFormId,
+            eng,
+            eng,
+            'Unknown',
+            0,
+            0,
+            0,
+            '{}',
+            '',
+            '',
+            'skipped_or_blocked',
+            errMsg,
+            nowIso
+          );
           comparisons.push({
             engineId: eng,
             engineLabel: eng,
             status: 'skipped_or_blocked',
-            error: (err as Error).message,
+            error: errMsg,
           });
         }
       }
@@ -329,6 +628,264 @@ async function startServer() {
       res.json({ formId: safeFormId, comparisons });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/ocr/switch', async (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    const {
+      formId,
+      engineId = 'paddleocr_local',
+      applyToRecord = false,
+      userAuthorizedExternalAi = false,
+      reviewerId = 'reviewer-ops-01',
+    } = (req.body || {}) as {
+      formId?: string;
+      engineId?: string;
+      applyToRecord?: boolean;
+      userAuthorizedExternalAi?: boolean;
+      reviewerId?: string;
+    };
+
+    if (!formId || typeof formId !== 'string') {
+      res.status(400).json({ error: 'formId is required.' });
+      return;
+    }
+    const safeFormId = path.basename(formId.trim());
+    const trainee = db.prepare('SELECT * FROM trainees WHERE form_id = ?').get(safeFormId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!trainee) {
+      res.status(404).json({ error: `Trainee ${safeFormId} not found.` });
+      return;
+    }
+    if (acl.isRestricted && trainee.training_centre !== acl.scope) {
+      res.status(403).json({
+        error: `Forbidden: Record ${safeFormId} belongs to "${trainee.training_centre}", outside your "${acl.scope}" scope.`,
+      });
+      return;
+    }
+    if (applyToRecord && acl.role === 'Auditor') {
+      res.status(403).json({
+        error: 'Forbidden: Auditor role cannot modify trainee records.',
+      });
+      return;
+    }
+
+    const resolvedEngine = resolveOcrEngine(engineId, 'paddleocr_local');
+    const formImg = path.join(DOCS_DIR, `${safeFormId}_form.png`);
+    if (!fs.existsSync(formImg)) {
+      res.status(404).json({ error: `Document scan ${safeFormId}_form.png not found.` });
+      return;
+    }
+
+    try {
+      const formRes = await runMultiEngineOcr({
+        engineId: resolvedEngine,
+        imagePath: formImg,
+        outName: `${safeFormId}_sw_${resolvedEngine}_form.png`,
+        scanHint: String(trainee.doc_quality || ''),
+        userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
+      });
+
+      let aadRes = null;
+      let dlRes = null;
+      if (applyToRecord) {
+        const aadImg = path.join(DOCS_DIR, `${safeFormId}_aadhaar.png`);
+        if (fs.existsSync(aadImg)) {
+          aadRes = await runMultiEngineOcr({
+            engineId: resolvedEngine,
+            imagePath: aadImg,
+            outName: `${safeFormId}_sw_${resolvedEngine}_aadhaar.png`,
+            scanHint: String(trainee.doc_quality || ''),
+            userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
+          });
+        }
+        const dlImg = path.join(DOCS_DIR, `${safeFormId}_dl.png`);
+        if (fs.existsSync(dlImg)) {
+          dlRes = await runMultiEngineOcr({
+            engineId: resolvedEngine,
+            imagePath: dlImg,
+            outName: `${safeFormId}_sw_${resolvedEngine}_dl.png`,
+            scanHint: String(trainee.doc_quality || ''),
+            userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
+          });
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const sampleFields = {
+        name: formRes.fields.name || '',
+        aadhaar_no: maskAadhaarInText(formRes.fields.aadhaar_no || formRes.rawFields.aadhaar_no || ''),
+        dob: formRes.fields.dob || '',
+        dl_no: formRes.fields.dl_no || '',
+        dl_type: formRes.fields.dl_type || '',
+        license_expiry_date: formRes.fields.license_expiry_date || '',
+        contact_no: formRes.fields.contact_no || '',
+        annual_income: formRes.fields.annual_income || '',
+        gender: formRes.fields.gender || '',
+        owner_driver: formRes.fields.owner_driver || '',
+      };
+      const rawPreviewText = maskAadhaarInText(formRes.rawText || '').slice(0, 1600);
+      const rawLayoutMarkdown = maskAadhaarInText(
+        formRes.rawLayoutMarkdown || formRes.rawText || ''
+      ).slice(0, 2200);
+
+      db.prepare(`
+        INSERT INTO ocr_benchmark_runs (
+          form_id, engine_id, engine_label, doc_type, doc_confidence, processing_ms,
+          extracted_fields_count, sample_fields_json, raw_preview_text, raw_markdown,
+          status, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', NULL, ?)
+      `).run(
+        safeFormId,
+        resolvedEngine,
+        formRes.engineLabel,
+        formRes.docType,
+        formRes.docConfidence,
+        formRes.processingMs,
+        Object.keys(formRes.fields).length,
+        JSON.stringify(sampleFields),
+        rawPreviewText,
+        rawLayoutMarkdown,
+        nowIso
+      );
+
+      let updatedTrainee = trainee;
+      if (applyToRecord) {
+        const avgConf =
+          Math.round(
+            (([formRes.docConfidence, aadRes?.docConfidence, dlRes?.docConfidence].filter(
+              (x): x is number => typeof x === 'number'
+            ).reduce((a, b) => a + b, 0)) /
+              (1 + (aadRes ? 1 : 0) + (dlRes ? 1 : 0))) *
+              100
+          ) / 100;
+
+        const outcome = validateTraineeCrossDocument({
+          srNo: Number(trainee.sr_no),
+          formId: safeFormId,
+          trainingCentre: String(trainee.training_centre),
+          location: String(trainee.location),
+          formFields: {
+            ...formRes.fields,
+            name: formRes.fields.name || String(trainee.name || ''),
+            dob: formRes.fields.dob || String(trainee.dob || ''),
+            dl_no: formRes.fields.dl_no || String(trainee.dl_no || ''),
+            dl_type: formRes.fields.dl_type || String(trainee.dl_type || ''),
+            license_expiry_date:
+              formRes.fields.license_expiry_date || String(trainee.license_expiry_date || ''),
+          },
+          aadhaarFields: aadRes ? aadRes.fields : null,
+          dlFields: dlRes ? dlRes.fields : null,
+          fieldConfidences: formRes.fieldConfidences,
+          overallOcrConfidence: avgConf,
+          hasAadhaarDoc: Number(trainee.has_aadhaar_doc) === 1,
+          hasDlDoc: Number(trainee.has_dl_doc) === 1,
+          docQuality: String(trainee.doc_quality || 'clean'),
+          existingAadhaarHashes: new Map(),
+          existingDlNos: new Map(),
+        });
+
+        const rec = outcome.normalizedRecord;
+        const buf = fs.readFileSync(formImg);
+        const fileHash = crypto.createHash('sha256').update(buf).digest('hex');
+
+        const txApply = db.transaction(() => {
+          db.prepare(`
+            INSERT INTO ocr_extractions (
+              form_id, doc_type, source_doc_id, original_filename, file_size_bytes, file_hash_sha256,
+              page_count, preprocessing_profile, image_path, preprocessed_path, raw_ocr_text,
+              raw_ocr_value_json, normalized_value_json, accepted_value_json, extracted_json,
+              field_confidences_json, bbox_summary_json, doc_confidence, classification_confidence,
+              skew_angle, blur_score, ocr_engine, processing_ms, created_at
+            ) VALUES (?, 'Refresher Form', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            safeFormId,
+            `${safeFormId}-DOC-SW-${resolvedEngine.toUpperCase()}`,
+            `${safeFormId}_form.png`,
+            buf.length,
+            fileHash,
+            formRes.preprocessingProfile,
+            path.basename(formImg),
+            path.basename(formRes.preprocessedPath),
+            rawPreviewText,
+            JSON.stringify(formRes.rawFields),
+            JSON.stringify(formRes.fields),
+            JSON.stringify(rec),
+            JSON.stringify(formRes.fields),
+            JSON.stringify(formRes.fieldConfidences),
+            JSON.stringify(formRes.bboxSummary),
+            formRes.docConfidence,
+            formRes.classificationConfidence,
+            formRes.skewAngle,
+            formRes.contrastScore,
+            formRes.engineLabel,
+            formRes.processingMs,
+            nowIso
+          );
+
+          db.prepare(`
+            UPDATE trainees SET
+              overall_ocr_confidence = ?, ekyc_status = ?, ekyc_remarks = ?,
+              updated_at = ?
+            WHERE form_id = ?
+          `).run(
+            avgConf,
+            rec.ekyc_status,
+            `Engine switched to ${formRes.engineLabel}: ${rec.ekyc_remarks}`,
+            nowIso,
+            safeFormId
+          );
+
+          db.prepare(`
+            INSERT INTO audit_history (
+              form_id, sr_no, field_name, original_ocr_value, original_confidence,
+              corrected_value, reviewer_id, action_type, reason, previous_status, new_status, timestamp
+            ) VALUES (?, ?, 'OCR_ENGINE_SWITCH', ?, ?, ?, ?, 'ocr_engine_switch', ?, ?, ?, ?)
+          `).run(
+            safeFormId,
+            Number(trainee.sr_no),
+            `${trainee.overall_ocr_confidence}% (${trainee.ekyc_status})`,
+            Number(trainee.overall_ocr_confidence),
+            `${avgConf}% via ${formRes.engineLabel} (${rec.ekyc_status})`,
+            reviewerId,
+            `Switched active OCR engine to ${formRes.engineLabel}`,
+            String(trainee.ekyc_status),
+            String(rec.ekyc_status),
+            nowIso
+          );
+        });
+        txApply();
+        updatedTrainee = db.prepare('SELECT * FROM trainees WHERE form_id = ?').get(safeFormId) as Record<
+          string,
+          unknown
+        >;
+      }
+
+      res.json({
+        formId: safeFormId,
+        engineId: resolvedEngine,
+        engineLabel: formRes.engineLabel,
+        status: 'ok',
+        docType: formRes.docType,
+        docConfidence: formRes.docConfidence,
+        processingMs: formRes.processingMs,
+        extractedFieldsCount: Object.keys(formRes.fields).length,
+        bboxCount: formRes.bboxSummary.length,
+        preprocessingProfile: formRes.preprocessingProfile,
+        sampleFields,
+        fields: formRes.fields,
+        fieldConfidences: formRes.fieldConfidences,
+        rawPreviewText,
+        rawLayoutMarkdown,
+        fallbackTrail: formRes.fallbackTrail,
+        appliedToRecord: Boolean(applyToRecord),
+        trainee: updatedTrainee,
+      });
+    } catch (err) {
+      const msg = (err as Error).message;
+      res.status(msg.includes('EXTERNAL_AI_') ? 403 : 400).json({ error: msg });
     }
   });
 
@@ -575,8 +1132,11 @@ async function startServer() {
     const auditLogs = db
       .prepare('SELECT * FROM audit_history WHERE form_id = ? ORDER BY id DESC')
       .all(formId);
+    const savedAnnotations = db
+      .prepare('SELECT * FROM review_annotations WHERE form_id = ? ORDER BY id ASC')
+      .all(formId);
 
-    res.json({ trainee, extractions, exceptions, auditLogs });
+    res.json({ trainee, extractions, exceptions, auditLogs, savedAnnotations });
   });
 
   // Human-in-the-Loop Correction / Approval / Rejection / High-Contrast Reprocessing / Optional N/A
@@ -590,6 +1150,7 @@ async function startServer() {
       updates = {},
       ocrEngine = 'tesseract_local',
       userAuthorizedExternalAi = false,
+      annotations = [],
     } = req.body as {
       action: 'correct_and_revalidate' | 'approve' | 'reject' | 'reprocess' | 'mark_na';
       reviewerId?: string;
@@ -597,6 +1158,15 @@ async function startServer() {
       updates?: Record<string, string>;
       ocrEngine?: OcrEngineId;
       userAuthorizedExternalAi?: boolean;
+      annotations?: {
+        fieldKey?: string;
+        docType?: string;
+        xPct?: number;
+        yPct?: number;
+        wPct?: number;
+        hPct?: number;
+        label?: string;
+      }[];
     };
 
     const trainee = db.prepare('SELECT * FROM trainees WHERE form_id = ?').get(formId) as
@@ -961,6 +1531,28 @@ async function startServer() {
           WHERE form_id = ?
         `).run(action === 'reject' ? 'Rejected' : 'Reviewed', `${action} by ${reviewerId}`, formId);
       }
+
+      if (Array.isArray(annotations) && annotations.length > 0) {
+        const insertAnno = db.prepare(`
+          INSERT INTO review_annotations
+            (form_id, doc_type, field_key, x_pct, y_pct, w_pct, h_pct, label, reviewer_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const a of annotations) {
+          insertAnno.run(
+            formId,
+            String(a.docType || 'Refresher Form'),
+            String(a.fieldKey || 'name'),
+            Number(a.xPct || 0),
+            Number(a.yPct || 0),
+            Number(a.wPct || 0),
+            Number(a.hPct || 0),
+            String(a.label || a.fieldKey || 'FIELD'),
+            reviewerId,
+            nowIso
+          );
+        }
+      }
     });
     tx();
 
@@ -1059,6 +1651,176 @@ async function startServer() {
     const logs = db.prepare('SELECT * FROM rag_query_logs ORDER BY id DESC LIMIT 50').all();
     const experimentLogs = db.prepare('SELECT * FROM experiment_logs ORDER BY id DESC LIMIT 50').all();
     res.json({ logs, experimentLogs });
+  });
+
+  // Daily Digest Automation API (Centre Manager Summaries & Exception Logs)
+  app.get('/api/digests', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    const centreParam = typeof req.query.centre === 'string' ? req.query.centre : 'All Centres';
+    if (acl.isRestricted && (centreParam === 'All Centres' || centreParam !== acl.scope)) {
+      res.status(403).json({
+        error: `Forbidden: Role "${acl.role}" scoped to "${acl.scope}" cannot view digests for "${centreParam}".`,
+      });
+      return;
+    }
+
+    const configs = acl.isRestricted
+      ? db.prepare('SELECT * FROM daily_digest_configs WHERE centre_name = ? ORDER BY id ASC').all(acl.scope)
+      : db.prepare('SELECT * FROM daily_digest_configs ORDER BY id ASC').all();
+    const logs = acl.isRestricted
+      ? db.prepare('SELECT * FROM daily_digest_logs WHERE centre_name = ? ORDER BY id DESC LIMIT 50').all(acl.scope)
+      : db.prepare('SELECT * FROM daily_digest_logs ORDER BY id DESC LIMIT 50').all();
+    const livePreview = buildCentreDigestPayload(acl.isRestricted ? acl.scope : centreParam);
+
+    res.json({
+      configs,
+      logs,
+      livePreview,
+      externalAiBlocked: process.env.DISABLE_EXTERNAL_AI === 'true',
+      smtpConfigured: Boolean(process.env.DIGEST_WEBHOOK_URL),
+    });
+  });
+
+  app.post('/api/digests/configs', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot modify digest configurations.' });
+      return;
+    }
+    const { centreName, managerName, managerEmail, scheduleTime = '08:30', includeCriticalOnly = false } =
+      req.body || {};
+    if (!centreName || !managerName || !managerEmail) {
+      res.status(400).json({ error: 'centreName, managerName, and managerEmail are required.' });
+      return;
+    }
+    if (acl.isRestricted && centreName !== acl.scope) {
+      res.status(403).json({ error: `Forbidden: Cannot configure digests outside "${acl.scope}".` });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO daily_digest_configs
+        (centre_name, manager_name, manager_email, schedule_time, enabled, include_critical_only, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+      ON CONFLICT(centre_name, manager_email) DO UPDATE SET
+        manager_name = excluded.manager_name,
+        schedule_time = excluded.schedule_time,
+        include_critical_only = excluded.include_critical_only,
+        enabled = 1,
+        updated_at = excluded.updated_at
+    `).run(
+      String(centreName).trim(),
+      String(managerName).trim(),
+      String(managerEmail).trim(),
+      String(scheduleTime).trim(),
+      includeCriticalOnly ? 1 : 0,
+      now,
+      now
+    );
+    const configs = db.prepare('SELECT * FROM daily_digest_configs ORDER BY id ASC').all();
+    res.json({ configs });
+  });
+
+  app.patch('/api/digests/configs/:id', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot modify digest configurations.' });
+      return;
+    }
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM daily_digest_configs WHERE id = ?').get(id) as
+      | { centre_name: string; enabled: number; include_critical_only: number; schedule_time: string }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Digest config not found.' });
+      return;
+    }
+    if (acl.isRestricted && existing.centre_name !== acl.scope) {
+      res.status(403).json({ error: `Forbidden: Cannot edit config for "${existing.centre_name}".` });
+      return;
+    }
+    const nextEnabled = typeof req.body?.enabled === 'boolean' ? (req.body.enabled ? 1 : 0) : existing.enabled;
+    const nextCritical =
+      typeof req.body?.includeCriticalOnly === 'boolean'
+        ? req.body.includeCriticalOnly
+          ? 1
+          : 0
+        : existing.include_critical_only;
+    const nextTime =
+      typeof req.body?.scheduleTime === 'string' && req.body.scheduleTime.trim()
+        ? req.body.scheduleTime.trim()
+        : existing.schedule_time;
+    db.prepare(
+      'UPDATE daily_digest_configs SET enabled = ?, include_critical_only = ?, schedule_time = ?, updated_at = ? WHERE id = ?'
+    ).run(nextEnabled, nextCritical, nextTime, new Date().toISOString(), id);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/digests/configs/:id', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot delete digest configurations.' });
+      return;
+    }
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM daily_digest_configs WHERE id = ?').get(id) as
+      | { centre_name: string }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Digest config not found.' });
+      return;
+    }
+    if (acl.isRestricted && existing.centre_name !== acl.scope) {
+      res.status(403).json({ error: `Forbidden: Cannot delete config for "${existing.centre_name}".` });
+      return;
+    }
+    db.prepare('DELETE FROM daily_digest_configs WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/digests/send', async (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot send digests.' });
+      return;
+    }
+    const configId = typeof req.body?.configId === 'number' ? req.body.configId : undefined;
+    const centreName =
+      typeof req.body?.centreName === 'string' && req.body.centreName.trim()
+        ? req.body.centreName.trim()
+        : acl.isRestricted
+          ? acl.scope
+          : undefined;
+    if (acl.isRestricted && centreName && centreName !== acl.scope) {
+      res.status(403).json({ error: `Forbidden: Scoped to "${acl.scope}".` });
+      return;
+    }
+    const sent = await dispatchDailyDigests({ configId, centreName });
+    res.json({ dispatchedCount: sent.length, logs: sent });
+  });
+
+  app.get('/api/digests/logs/:id/eml', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    const id = Number(req.params.id);
+    const row = db.prepare('SELECT * FROM daily_digest_logs WHERE id = ?').get(id) as
+      | DigestLogRow
+      | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Digest log not found.' });
+      return;
+    }
+    if (acl.isRestricted && row.centre_name !== acl.scope) {
+      res.status(403).json({ error: `Forbidden: Log belongs to "${row.centre_name}".` });
+      return;
+    }
+    const eml = buildEmlFromDigestLog(row);
+    const safeCentre = row.centre_name.replace(/[^A-Za-z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'message/rfc822; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="KryptOCR_Digest_${safeCentre}_${row.digest_date}.eml"`
+    );
+    res.send(eml);
   });
 
   // Automated Verification Test Suite (TEST-01..TEST-06)
@@ -1163,10 +1925,19 @@ async function startServer() {
       },
       paths: {
         '/api/health': { get: { summary: 'System health & offline mode check' } },
-        '/api/batches/run-50': { post: { summary: 'Generate & process 50 synthetic trainee document sets' } },
+        '/api/batches': { get: { summary: 'List historical batches with per-doc latency breakdown' } },
+        '/api/batches/run-50': { post: { summary: 'Generate & process 50 synthetic trainee document sets with selectable OCR engine' } },
+        '/api/batches/retry-failed': { post: { summary: 'Selectively retry failed/pending records with chosen OCR engine' } },
         '/api/batches/upload': { post: { summary: 'Upload custom scanned refresher packet for local OCR' } },
+        '/api/centres/{centre}/failures': { get: { summary: 'Centre-scoped failed/pending root-cause breakdown' } },
+        '/api/ocr/engines': { get: { summary: 'List available local sidecar & external OCR engines' } },
+        '/api/ocr/compare': { post: { summary: 'Run multi-engine OCR comparison and persist benchmark runs' } },
+        '/api/ocr/switch': { post: { summary: 'Switch active OCR engine for a trainee scan and optionally apply to DB' } },
+        '/api/ocr/benchmarks': { get: { summary: 'Read persisted OCR engine comparison/switch runs' } },
+        '/api/digests': { get: { summary: 'List daily digest schedules, dispatch logs, and live preview' } },
+        '/api/digests/send': { post: { summary: 'Trigger immediate daily digest generation & outbox dispatch' } },
         '/api/trainees': { get: { summary: 'List processed trainee records (masked Aadhaar)' } },
-        '/api/trainees/{formId}/review': { post: { summary: 'Submit auditable HITL correction/approval' } },
+        '/api/trainees/{formId}/review': { post: { summary: 'Submit auditable HITL correction/approval/bbox annotations' } },
         '/api/accuracy': { get: { summary: 'Evaluate OCR extractions against isolated ground truth' } },
         '/api/rag/query': { post: { summary: 'Execute centre-scoped hybrid SQL + semantic RAG query' } },
         '/api/rag/benchmark': { post: { summary: 'Run 15 mandatory test questions against live DB' } },
@@ -1184,10 +1955,15 @@ async function startServer() {
       </head><body><h1>KryptOCR Private AI & Document Intelligence — OpenAPI</h1>
       <p>Machine-readable schema available at <a href="/api/openapi.json">/api/openapi.json</a>.</p>
       <ul>
-        <li><code>POST /api/batches/run-50</code> — Run 50-form synthetic OCR + validation batch</li>
+        <li><code>POST /api/batches/run-50</code> — Run 50-form synthetic OCR + validation batch (selectable engine)</li>
+        <li><code>POST /api/batches/retry-failed</code> — Selective retry of failed/pending records</li>
+        <li><code>POST /api/ocr/switch</code> — Switch OCR engine on a trainee document (Tesseract, PaddleOCR, EasyOCR, docTR, Surya, Marker, Kraken)</li>
+        <li><code>POST /api/ocr/compare</code> — Multi-engine side-by-side benchmark persisted to SQLite</li>
+        <li><code>GET /api/centres/:centre/failures</code> — Centre failure root-cause drill-down</li>
+        <li><code>GET /api/digests</code> &amp; <code>POST /api/digests/send</code> — Daily Digest automation &amp; .eml export</li>
         <li><code>POST /api/batches/upload</code> — Upload custom scanned form/Aadhaar/DL images</li>
-        <li><code>GET /api/trainees</code> — Query masked trainee records</li>
-        <li><code>POST /api/trainees/:formId/review</code> — Human-in-the-loop correction &amp; audit trail</li>
+        <li><code>GET /api/trainees</code> — Query masked trainee records (search by ID/name/DL/location)</li>
+        <li><code>POST /api/trainees/:formId/review</code> — Human-in-the-loop correction, bbox annotations &amp; audit trail</li>
         <li><code>GET /api/accuracy</code> — Isolated Ground-Truth CER/WER/F1 report</li>
         <li><code>POST /api/rag/query</code> — Hybrid allowlisted SQL + semantic RAG query</li>
         <li><code>POST /api/rag/benchmark</code> — Run 15 mandatory test questions</li>

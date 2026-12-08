@@ -1,32 +1,46 @@
-import React, { useEffect, useState } from 'react';
-import { Download, History, RefreshCw, CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Download,
+  History,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  BarChart2,
+  RotateCcw,
+  ArrowUpRight,
+} from 'lucide-react';
+import { BatchJobHistoryItem, UserRole } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
-interface BatchJobRecord {
-  batch_id: string;
-  idempotency_key: string;
-  source_type: string;
-  status: string;
-  total_forms: number;
-  processed_forms: number;
-  failed_jobs: number;
-  worker_concurrency: number;
-  total_duration_ms: number;
-  avg_duration_ms: number;
-  started_at: string;
-  completed_at: string | null;
+interface Props {
+  userRole?: UserRole;
+  onRetryBatch?: (batchId: string) => void;
+  onOpenOperations?: () => void;
 }
 
-export const BatchHistoryView: React.FC = () => {
-  const [batches, setBatches] = useState<BatchJobRecord[]>([]);
+const DOC_TYPES = ['Refresher Form', 'Aadhaar Card', 'Driving Licence'] as const;
+
+export const BatchHistoryView: React.FC<Props> = ({
+  userRole = 'Central Administrator',
+  onRetryBatch,
+  onOpenOperations,
+}) => {
+  const [batches, setBatches] = useState<BatchJobHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [chartMode, setChartMode] = useState<'avg_doc_ms' | 'total_batch_sec'>('avg_doc_ms');
+  const [inspectedBatchId, setInspectedBatchId] = useState<string | null>(null);
 
   async function loadBatches() {
     setLoading(true);
     try {
-      const data = await fetchJson<{ batches: BatchJobRecord[] }>('/api/batches');
-      setBatches(data.batches || []);
+      const data = await fetchJson<{ batches: BatchJobHistoryItem[] }>('/api/batches');
+      const list = data.batches || [];
+      setBatches(list);
+      if (list.length > 0 && !inspectedBatchId) {
+        setInspectedBatchId(list[0].batch_id);
+      }
       setNotice(null);
     } catch (err) {
       setNotice((err as Error).message);
@@ -37,23 +51,102 @@ export const BatchHistoryView: React.FC = () => {
 
   useEffect(() => {
     loadBatches();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const chronological = useMemo(() => {
+    return [...batches].slice(0, 10).reverse();
+  }, [batches]);
+
+  const docTypeTotals = useMemo(() => {
+    const map = new Map<string, { docs: number; weightedAvgSum: number; maxMs: number }>();
+    for (const dt of DOC_TYPES) {
+      map.set(dt, { docs: 0, weightedAvgSum: 0, maxMs: 0 });
+    }
+    for (const b of batches) {
+      for (const m of b.docMetrics || []) {
+        const entry = map.get(m.doc_type) || { docs: 0, weightedAvgSum: 0, maxMs: 0 };
+        entry.docs += m.docs_processed;
+        entry.weightedAvgSum += m.avg_ms * m.docs_processed;
+        entry.maxMs = Math.max(entry.maxMs, m.max_ms);
+        map.set(m.doc_type, entry);
+      }
+    }
+    const rows = Array.from(map.entries()).map(([docType, stat]) => ({
+      docType,
+      docs: stat.docs,
+      avgMs: stat.docs > 0 ? Math.round(stat.weightedAvgSum / stat.docs) : 0,
+      maxMs: Math.round(stat.maxMs),
+    }));
+    const highest = rows.reduce((a, b) => (b.avgMs > a.avgMs ? b : a), rows[0]);
+    return { rows, bottleneckDocType: highest?.avgMs > 0 ? highest.docType : null };
+  }, [batches]);
+
+  const inspectedBatch = batches.find((b) => b.batch_id === inspectedBatchId) || batches[0] || null;
+
+  const historicalAvgMs = useMemo(() => {
+    const completedWithDuration = batches.filter((b) => (b.avg_duration_ms || 0) > 0);
+    if (completedWithDuration.length === 0) return 0;
+    const sum = completedWithDuration.reduce((s, b) => s + Number(b.avg_duration_ms || 0), 0);
+    return Math.round(sum / completedWithDuration.length);
+  }, [batches]);
+
+  const historicalAvgTotalSec = useMemo(() => {
+    const completedWithDuration = batches.filter((b) => (b.total_duration_ms || 0) > 0);
+    if (completedWithDuration.length === 0) return 0;
+    const sum = completedWithDuration.reduce((s, b) => s + Number(b.total_duration_ms || 0) / 1000, 0);
+    return Math.round((sum / completedWithDuration.length) * 10) / 10;
+  }, [batches]);
+
+  const historicalAvgChartVal = chartMode === 'avg_doc_ms' ? historicalAvgMs : historicalAvgTotalSec;
+
+  const maxTrendValue = useMemo(() => {
+    if (chronological.length === 0) return 100;
+    if (chartMode === 'avg_doc_ms') {
+      return Math.max(
+        100,
+        historicalAvgMs,
+        ...chronological.map((b) => Math.round(b.avg_duration_ms || 0))
+      );
+    }
+    return Math.max(
+      1,
+      historicalAvgTotalSec,
+      ...chronological.map((b) => Math.round((b.total_duration_ms || 0) / 100) / 10)
+    );
+  }, [chronological, chartMode, historicalAvgMs, historicalAvgTotalSec]);
+
+  const exceedingAvgCount = useMemo(() => {
+    if (historicalAvgMs <= 0) return 0;
+    return batches.filter((b) => (b.avg_duration_ms || 0) > historicalAvgMs).length;
+  }, [batches, historicalAvgMs]);
+
+  const isAuditor = userRole === 'Auditor';
 
   return (
     <div className="space-y-6">
+      {/* Header Banner */}
       <div className="bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs text-slate-500">Bulk Operations &amp; Audit Logs</p>
-          <h1 className="text-xl font-bold text-slate-900">Processing Batch Run History</h1>
+          <p className="text-xs text-slate-500">Bulk Operations · Latency Telemetry &amp; Audit Exports</p>
+          <h1 className="text-xl font-bold text-slate-900">Processing Batch Run History &amp; Latency Trends</h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            View timestamps, concurrency worker stats, success completion rates, and re-download 26-column Excel reports for any historical batch run.
+            Track per-batch processing time trends, pinpoint which document type causes OCR latency spikes, selectively retry failed subsets, and download 26-column Excel workbooks.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenOperations && (
+            <button
+              onClick={onOpenOperations}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              Open Batch Ops <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             onClick={loadBatches}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh Runs
@@ -67,6 +160,228 @@ export const BatchHistoryView: React.FC = () => {
         </div>
       )}
 
+      {/* Processing Time Trends & Document-Type Latency Chart */}
+      {batches.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left 7 Cols: Per-Batch Processing Time Trend */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <BarChart2 className="w-4 h-4 text-slate-700" />
+                  Processing Time Trend Across Batches
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Chronological run comparison (last {chronological.length} batches). Click any bar to inspect its per-document latency breakdown.
+                </p>
+              </div>
+              <div className="inline-flex border border-slate-300 bg-slate-50 p-0.5">
+                <button
+                  onClick={() => setChartMode('avg_doc_ms')}
+                  className={`px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    chartMode === 'avg_doc_ms' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Avg ms / Form
+                </button>
+                <button
+                  onClick={() => setChartMode('total_batch_sec')}
+                  className={`px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    chartMode === 'total_batch_sec' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Total Duration (s)
+                </button>
+              </div>
+            </div>
+
+            {/* Clean Interactive Bar Trend Visualization with Historical Average Baseline & Deviation Tooltips */}
+            <div className="border border-slate-200 bg-slate-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 mb-2">
+                <span>
+                  Historical Avg Baseline:{' '}
+                  <strong className="text-slate-900">
+                    {historicalAvgChartVal}
+                    {chartMode === 'avg_doc_ms' ? ' ms/form' : 's total'}
+                  </strong>
+                </span>
+                <span className={exceedingAvgCount > 0 ? 'text-red-700 font-semibold' : 'text-emerald-700'}>
+                  {exceedingAvgCount > 0
+                    ? `${exceedingAvgCount} batch(es) exceeded historical avg`
+                    : 'All batches within historical baseline'}
+                </span>
+              </div>
+
+              <div className="relative flex items-end gap-2.5 h-48 pt-6">
+                {historicalAvgChartVal > 0 && (
+                  <div
+                    className="absolute left-0 right-0 border-t border-dashed border-red-500 pointer-events-none z-10 flex justify-end"
+                    style={{
+                      bottom: `${Math.min(92, Math.max(10, Math.round((historicalAvgChartVal / maxTrendValue) * 100)))}%`,
+                    }}
+                  >
+                    <span className="bg-red-50 border border-red-200 text-red-700 text-[9px] font-mono px-1 -translate-y-4">
+                      Hist Avg ({historicalAvgChartVal}{chartMode === 'avg_doc_ms' ? 'ms' : 's'})
+                    </span>
+                  </div>
+                )}
+
+                {chronological.map((b) => {
+                  const val =
+                    chartMode === 'avg_doc_ms'
+                      ? Math.round(b.avg_duration_ms || 0)
+                      : Math.round((b.total_duration_ms || 0) / 100) / 10;
+                  const heightPct = Math.max(8, Math.round((val / maxTrendValue) * 100));
+                  const isSelected = inspectedBatch?.batch_id === b.batch_id;
+                  const isRetry = b.source_type.includes('retry');
+                  const exceedsAvg = historicalAvgChartVal > 0 && val > historicalAvgChartVal;
+                  const deviationPct =
+                    historicalAvgChartVal > 0
+                      ? Math.round(((val - historicalAvgChartVal) / historicalAvgChartVal) * 1000) / 10
+                      : 0;
+                  const unit = chartMode === 'avg_doc_ms' ? 'ms/form' : 's';
+
+                  return (
+                    <button
+                      key={b.batch_id}
+                      type="button"
+                      onClick={() => setInspectedBatchId(b.batch_id)}
+                      className="relative flex-1 flex flex-col items-center justify-end h-full group cursor-pointer"
+                      title={`${b.batch_id} · ${val}${unit} · Hist Avg: ${historicalAvgChartVal}${unit} · Deviation: ${deviationPct >= 0 ? '+' : ''}${deviationPct}%`}
+                    >
+                      {/* Rich Hover Tooltip showing Historical Baseline & Exact Deviation % */}
+                      <div className="hidden group-hover:block absolute bottom-full mb-1 left-1/2 -translate-x-1/2 z-30 w-48 bg-slate-900 text-white p-2 text-[10px] font-mono text-left shadow-lg pointer-events-none">
+                        <div className="font-bold text-slate-100 truncate">{b.batch_id}</div>
+                        <div className="text-slate-300 mt-0.5">
+                          Measured: {val} {unit}
+                        </div>
+                        <div className="text-slate-300">
+                          Hist Avg: {historicalAvgChartVal} {unit}
+                        </div>
+                        <div className={exceedsAvg ? 'text-red-300 font-semibold mt-0.5' : 'text-emerald-300 font-semibold mt-0.5'}>
+                          Deviation: {deviationPct >= 0 ? `+${deviationPct}%` : `${deviationPct}%`}{' '}
+                          {exceedsAvg ? '(Above Avg)' : '(Within Avg)'}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`text-[10px] font-mono tabular-nums mb-1 ${
+                          exceedsAvg ? 'text-red-700 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        {exceedsAvg ? `! ${val}` : val}
+                        {chartMode === 'avg_doc_ms' ? 'ms' : 's'}
+                      </span>
+                      <div className="w-full flex items-end justify-center flex-1">
+                        <div
+                          className={`w-full max-w-[44px] transition-all border ${
+                            isSelected
+                              ? 'bg-slate-900 border-slate-950'
+                              : exceedsAvg
+                                ? 'bg-red-600 border-red-700 group-hover:bg-red-700'
+                                : isRetry
+                                  ? 'bg-amber-600 border-amber-700 group-hover:bg-amber-700'
+                                  : 'bg-slate-600 border-slate-700 group-hover:bg-slate-800'
+                          }`}
+                          style={{ height: `${heightPct}%` }}
+                        />
+                      </div>
+                      <span className="mt-2 text-[10px] font-mono text-slate-600 truncate max-w-[70px]">
+                        {b.batch_id.replace('BATCH-', '').replace('RETRY-', 'RT-').slice(-8)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-slate-600 inline-block" /> Within Historical Avg
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-red-600 inline-block" /> Exceeds Historical Avg
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-amber-600 inline-block" /> Failed-Subset Retry
+                  </span>
+                </div>
+                <span className="font-mono">
+                  Selected: {inspectedBatch?.batch_id || '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right 5 Cols: Document-Type Latency Bottleneck Analysis */}
+          <div className="lg:col-span-5 bg-white border border-slate-200 p-5 flex flex-col justify-between space-y-4">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Document-Type Latency Breakdown
+                </h2>
+                {docTypeTotals.bottleneckDocType && (
+                  <span className="text-[11px] font-mono font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5">
+                    Bottleneck: {docTypeTotals.bottleneckDocType}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Inspecting <span className="font-mono text-slate-800">{inspectedBatch?.batch_id || 'Aggregate'}</span> vs historical averages across document types.
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              {DOC_TYPES.map((dt) => {
+                const batchMetric = inspectedBatch?.docMetrics?.find((m) => m.doc_type === dt);
+                const aggMetric = docTypeTotals.rows.find((r) => r.docType === dt);
+                const avgMs = batchMetric ? Math.round(batchMetric.avg_ms) : aggMetric?.avgMs || 0;
+                const maxMs = batchMetric ? Math.round(batchMetric.max_ms) : aggMetric?.maxMs || 0;
+                const docsCount = batchMetric ? batchMetric.docs_processed : aggMetric?.docs || 0;
+                const maxBarRef = Math.max(
+                  1,
+                  ...DOC_TYPES.map((d) => {
+                    const bm = inspectedBatch?.docMetrics?.find((m) => m.doc_type === d);
+                    const am = docTypeTotals.rows.find((r) => r.docType === d);
+                    return bm ? bm.avg_ms : am?.avgMs || 0;
+                  })
+                );
+                const pct = avgMs > 0 ? Math.max(10, Math.round((avgMs / maxBarRef) * 100)) : 0;
+                const isHighest = docTypeTotals.bottleneckDocType === dt;
+
+                return (
+                  <div key={dt} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-900">{dt}</span>
+                      <span className="font-mono tabular-nums text-slate-700">
+                        {avgMs} ms avg · {maxMs} ms peak ({docsCount} docs)
+                      </span>
+                    </div>
+                    <div className="w-full h-2.5 bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${
+                          isHighest ? 'bg-amber-600' : 'bg-slate-800'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
+              <span>Target SLA: ≤500 ms/doc on 4 Tesseract workers</span>
+              <span className="font-mono text-slate-800">
+                {inspectedBatch?.docMetrics && inspectedBatch.docMetrics.length > 0
+                  ? `${inspectedBatch.docMetrics.reduce((s, m) => s + m.docs_processed, 0)} docs measured`
+                  : 'Telemetry ready'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Historical Batches Table */}
       <div className="bg-white border border-slate-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -77,8 +392,16 @@ export const BatchHistoryView: React.FC = () => {
         </div>
 
         {batches.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">
-            No batch runs recorded yet. Start a 50-Form batch in Batch Operations.
+          <div className="p-12 text-center text-sm text-slate-500 space-y-3">
+            <p>No batch runs recorded yet. Start a 50-Form batch in Batch Operations.</p>
+            {onOpenOperations && (
+              <button
+                onClick={onOpenOperations}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
+              >
+                Go to Batch Operations <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -89,9 +412,9 @@ export const BatchHistoryView: React.FC = () => {
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Forms (Proc / Total)</th>
                   <th className="py-3 px-4 text-right">Success Rate</th>
-                  <th className="py-3 px-4 text-right">Duration</th>
+                  <th className="py-3 px-4 text-right">Duration &amp; Latency</th>
                   <th className="py-3 px-4">Started Timestamp</th>
-                  <th className="py-3 px-4 text-right">Excel Report</th>
+                  <th className="py-3 px-4 text-right">Actions &amp; Export</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -102,23 +425,31 @@ export const BatchHistoryView: React.FC = () => {
                       : 0;
                   const isCompleted = b.status === 'completed';
                   const isRunning = b.status === 'processing' || b.status === 'generating';
+                  const isSelected = inspectedBatch?.batch_id === b.batch_id;
 
                   return (
-                    <tr key={b.batch_id} className="hover:bg-slate-50 transition-colors">
+                    <tr
+                      key={b.batch_id}
+                      onClick={() => setInspectedBatchId(b.batch_id)}
+                      className={`transition-colors cursor-pointer ${
+                        isSelected ? 'bg-slate-50' : 'hover:bg-slate-50'
+                      }`}
+                    >
                       <td className="py-3 px-4">
                         <div className="font-mono font-semibold text-slate-900">{b.batch_id}</div>
                         <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                          {b.source_type} · Concurrency: {b.worker_concurrency}
+                          {b.source_type} · {b.ocr_engine || 'tesseract_local'} · Workers: {b.worker_concurrency}
+                          {b.retry_parent_batch_id ? ` · Retry of ${b.retry_parent_batch_id}` : ''}
                         </div>
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-sm ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium border ${
                             isCompleted
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : isRunning
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                : 'bg-red-50 text-red-700 border border-red-200'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-red-50 text-red-700 border-red-200'
                           }`}
                         >
                           {isCompleted ? (
@@ -141,19 +472,61 @@ export const BatchHistoryView: React.FC = () => {
                         {successRate}%
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
-                        {Math.round(b.total_duration_ms / 1000)}s ({Math.round(b.avg_duration_ms)}ms/form)
+                        <div className="inline-flex flex-col items-end">
+                          <span>
+                            {Math.round(b.total_duration_ms / 1000)}s ({Math.round(b.avg_duration_ms)}ms/form)
+                          </span>
+                          {historicalAvgMs > 0 && b.avg_duration_ms > historicalAvgMs && (
+                            <span
+                              className="group relative inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 bg-red-50 border border-red-300 text-red-700 text-[10px] font-semibold cursor-help"
+                              title={`Exceeds historical average (${historicalAvgMs} ms/form) by +${(
+                                ((b.avg_duration_ms - historicalAvgMs) / historicalAvgMs) *
+                                100
+                              ).toFixed(1)}%`}
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              +
+                              {(
+                                ((b.avg_duration_ms - historicalAvgMs) / historicalAvgMs) *
+                                100
+                              ).toFixed(1)}
+                              % vs Avg
+                              <span className="hidden group-hover:block absolute right-0 bottom-full mb-1 z-30 w-52 bg-slate-900 text-white p-2 text-[10px] font-mono text-left shadow-lg pointer-events-none">
+                                Batch: {Math.round(b.avg_duration_ms)} ms/form · Hist Avg: {historicalAvgMs} ms/form · Deviation: +
+                                {(
+                                  ((b.avg_duration_ms - historicalAvgMs) / historicalAvgMs) *
+                                  100
+                                ).toFixed(1)}
+                                %
+                              </span>
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600">
                         {new Date(b.started_at).toLocaleString()}
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <a
-                          href={`/api/batches/${encodeURIComponent(b.batch_id)}/export`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 transition-colors whitespace-nowrap"
-                        >
-                          <Download className="w-3 h-3" />
-                          Download .xlsx
-                        </a>
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {onRetryBatch && (
+                            <button
+                              onClick={() => onRetryBatch(b.batch_id)}
+                              disabled={isAuditor || isRunning}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-300 bg-white text-red-700 text-[11px] font-medium hover:bg-red-50 disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                              title="Re-run only failed documents associated with this batch"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Retry Failed
+                            </button>
+                          )}
+                          <a
+                            href={`/api/batches/${encodeURIComponent(b.batch_id)}/export`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 transition-colors whitespace-nowrap"
+                          >
+                            <Download className="w-3 h-3" />
+                            Download .xlsx
+                          </a>
+                        </div>
                       </td>
                     </tr>
                   );

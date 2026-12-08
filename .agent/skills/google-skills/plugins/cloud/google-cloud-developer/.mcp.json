@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "developer-knowledge": {
+      "type": "streamable-http",
+      "url": "https://developerknowledge.googleapis.com/mcp",
+      "headers": {
+          "X-Goog-Api-Key": "${DEVELOPERKNOWLEDGE_API_KEY}",
+          "X-Goog-Api-Client": "google-cloud-developer/1.1.21 agent-skills/1.0 (plugin:google-cloud-developer)"
+      }
+    }
+  }
+}

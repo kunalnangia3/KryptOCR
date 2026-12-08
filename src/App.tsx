@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   History,
   Layers,
+  Mail,
   MessageSquare,
 } from 'lucide-react';
 import { AccuracyLabView } from './components/AccuracyLabView';
@@ -14,6 +15,7 @@ import { ArchitectureDeliverablesView } from './components/ArchitectureDeliverab
 import { AuditTrailView } from './components/AuditTrailView';
 import { BatchHistoryView } from './components/BatchHistoryView';
 import { BatchOpsView } from './components/BatchOpsView';
+import { DailyDigestView } from './components/DailyDigestView';
 import { ExcelExceptionsView } from './components/ExcelExceptionsView';
 import { HumanReviewView } from './components/HumanReviewView';
 import { RagChatView } from './components/RagChatView';
@@ -45,6 +47,7 @@ export default function App() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [isRunningBatch, setIsRunningBatch] = useState(false);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
+  const [selectedReviewFormId, setSelectedReviewFormId] = useState<string | null>(null);
 
   const fetchAllData = useCallback(async (role: UserRole, scope: string) => {
     setApiAccessContext(role, scope);
@@ -138,39 +141,75 @@ export default function App() {
             await fetchAllData(userRole, centreScope);
             return;
           }
-          poll(4000);
+          poll(3000);
         } catch (err) {
           if (cancelled) return;
           const msg = (err as Error).message;
           if (!msg.includes('RATE_LIMITED')) {
             setApiNotice(msg);
           }
-          poll(msg.includes('RATE_LIMITED') ? 7500 : 4500);
+          poll(msg.includes('RATE_LIMITED') ? 7500 : 4000);
         }
       }, delayMs);
     };
 
-    poll(3000);
+    poll(2000);
     return () => {
       cancelled = true;
       if (timerId) clearTimeout(timerId);
     };
   }, [isRunningBatch, userRole, centreScope, fetchAllData]);
 
-  async function handleRun50Batch() {
+  async function handleRun50Batch(ocrEngine?: string) {
     setApiNotice(null);
     setIsRunningBatch(true);
     try {
       const data = await fetchJson<BatchProgress>('/api/batches/run-50', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idempotencyKey: `ui-batch-${Date.now()}` }),
+        body: JSON.stringify({
+          idempotencyKey: `ui-batch-${Date.now()}`,
+          ...(ocrEngine ? { ocrEngine } : {}),
+        }),
       });
       setProgress(data);
     } catch (err) {
       setIsRunningBatch(false);
       setApiNotice((err as Error).message);
     }
+  }
+
+  async function handleRetryFailed(opts: {
+    batchId?: string;
+    includePending?: boolean;
+    centreScope?: string;
+    ocrEngine?: string;
+  }) {
+    setApiNotice(null);
+    setIsRunningBatch(true);
+    try {
+      const data = await fetchJson<BatchProgress>('/api/batches/retry-failed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batchId: opts.batchId || 'ALL',
+          includePending: Boolean(opts.includePending),
+          centreScope: opts.centreScope || centreScope,
+          ...(opts.ocrEngine ? { ocrEngine: opts.ocrEngine } : {}),
+          idempotencyKey: `ui-retry-${Date.now()}`,
+        }),
+      });
+      setProgress(data);
+      setActiveTab('operations');
+    } catch (err) {
+      setIsRunningBatch(false);
+      setApiNotice((err as Error).message);
+    }
+  }
+
+  function handleOpenReview(formId: string) {
+    setSelectedReviewFormId(formId);
+    setActiveTab('review');
   }
 
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
@@ -180,6 +219,7 @@ export default function App() {
     { id: 'review', label: 'Human Review Queue', icon: <CheckSquare className="w-4 h-4" /> },
     { id: 'excel', label: '26-Col Excel & Exceptions', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { id: 'rag', label: 'Private AI (RAG + SQL)', icon: <MessageSquare className="w-4 h-4" /> },
+    { id: 'digest', label: 'Daily Digest Alerts', icon: <Mail className="w-4 h-4" /> },
     { id: 'audit', label: 'Audit Trail & Compliance', icon: <Layers className="w-4 h-4" /> },
     { id: 'deliverables', label: 'Architecture & Deliverables', icon: <Layers className="w-4 h-4" /> },
   ];
@@ -306,24 +346,48 @@ export default function App() {
               overview={overview}
               progress={progress}
               isRunningBatch={isRunningBatch}
+              userRole={userRole}
+              trainees={trainees}
               onRunBatch={handleRun50Batch}
+              onRetryFailed={handleRetryFailed}
               onUploadComplete={() => fetchAllData(userRole, centreScope)}
+              onOpenReview={handleOpenReview}
+              onOpenTab={setActiveTab}
               centreScope={centreScope}
               mastersMeta={mastersMeta}
               validationPolicy={validationPolicy}
             />
           )}
-          {activeTab === 'batch-history' && <BatchHistoryView />}
-          {activeTab === 'accuracy' && <AccuracyLabView hasData={trainees.length > 0} />}
+          {activeTab === 'batch-history' && (
+            <BatchHistoryView
+              userRole={userRole}
+              onRetryBatch={(batchId) => handleRetryFailed({ batchId })}
+              onOpenOperations={() => setActiveTab('operations')}
+            />
+          )}
+          {activeTab === 'accuracy' && (
+            <AccuracyLabView
+              hasData={trainees.length > 0}
+              onOpenReview={handleOpenReview}
+              onOpenTab={setActiveTab}
+            />
+          )}
           {activeTab === 'review' && (
             <HumanReviewView
               trainees={trainees}
               userRole={userRole}
               onReviewSaved={() => fetchAllData(userRole, centreScope)}
+              onOpenTab={setActiveTab}
+              initialFormId={selectedReviewFormId}
             />
           )}
           {activeTab === 'excel' && (
-            <ExcelExceptionsView trainees={trainees} centreScope={centreScope} />
+            <ExcelExceptionsView
+              trainees={trainees}
+              centreScope={centreScope}
+              onOpenReview={handleOpenReview}
+              onOpenTab={setActiveTab}
+            />
           )}
           {activeTab === 'rag' && (
             <RagChatView
@@ -331,10 +395,24 @@ export default function App() {
               userRole={userRole}
               geminiAvailable={geminiAvailable}
               mandatoryQuestions={mandatoryQuestions}
+              onOpenReview={handleOpenReview}
+              onOpenTab={setActiveTab}
             />
           )}
-          {activeTab === 'audit' && <AuditTrailView />}
-          {activeTab === 'deliverables' && <ArchitectureDeliverablesView />}
+          {activeTab === 'digest' && (
+            <DailyDigestView
+              centreScope={centreScope}
+              userRole={userRole}
+              centres={centres}
+              onOpenTab={setActiveTab}
+            />
+          )}
+          {activeTab === 'audit' && (
+            <AuditTrailView onOpenReview={handleOpenReview} onOpenTab={setActiveTab} />
+          )}
+          {activeTab === 'deliverables' && (
+            <ArchitectureDeliverablesView onOpenTab={setActiveTab} />
+          )}
         </main>
       </div>
     </div>

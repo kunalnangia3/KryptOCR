@@ -229,11 +229,25 @@ function parseKeyValueLines(rawText: string): {
     return null;
   };
 
-  for (const line of rawText.split(/\r?\n/)) {
-    const idx = line.indexOf(':');
-    if (idx === -1) continue;
-    const key = mapKey(line.slice(0, idx));
-    const val = line.slice(idx + 1).trim();
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('| ---')) continue;
+    let label = '';
+    let val = '';
+    if (line.startsWith('|') && line.endsWith('|')) {
+      const cols = line.split('|').map((c) => c.trim()).filter(Boolean);
+      if (cols.length >= 2 && cols[0].toLowerCase() !== 'field label') {
+        label = cols[0];
+        val = cols[1];
+      }
+    } else {
+      const idx = line.indexOf(':');
+      if (idx === -1) continue;
+      label = line.slice(0, idx);
+      val = line.slice(idx + 1).trim();
+    }
+    if (!label) continue;
+    const key = mapKey(label);
     if (key) {
       rawFields[key] =
         key === 'aadhaar_no' ? val.replace(/\b\d{4}\s?\d{4}\s?(\d{4})\b/g, 'XXXX XXXX $1') : val;
@@ -279,6 +293,7 @@ async function callSelfHostedOcrSidecar(
     confidence?: number;
     fields?: Record<string, string>;
     engine_label?: string;
+    bbox_summary?: OcrDocExtraction['bboxSummary'];
   };
 
   const rawText = json.text || json.markdown || '';
@@ -298,7 +313,7 @@ async function callSelfHostedOcrSidecar(
     rawFields: parsed.rawFields,
     fields: mergedFields,
     fieldConfidences,
-    bboxSummary: [],
+    bboxSummary: Array.isArray(json.bbox_summary) ? json.bbox_summary : [],
     docConfidence: conf,
     preprocessedPath: prep.preprocessedPath,
     skewAngle: prep.estimatedSkewDeg,

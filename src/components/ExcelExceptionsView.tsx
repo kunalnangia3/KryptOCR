@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Search } from 'lucide-react';
-import { TraineeRecord, ValidationException } from '../types/platform';
+import { Download, Search, ArrowUpRight } from 'lucide-react';
+import { NavTab, TraineeRecord, ValidationException } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
 interface Props {
   trainees: TraineeRecord[];
   centreScope: string;
+  onOpenReview?: (formId: string) => void;
+  onOpenTab?: (tab: NavTab) => void;
 }
 
 const EXACT_26_HEADERS = [
@@ -37,7 +39,12 @@ const EXACT_26_HEADERS = [
   'eKYC Remarks',
 ];
 
-export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) => {
+export const ExcelExceptionsView: React.FC<Props> = ({
+  trainees,
+  centreScope,
+  onOpenReview,
+  onOpenTab,
+}) => {
   const [subTab, setSubTab] = useState<'excel' | 'exceptions'>('excel');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -124,6 +131,15 @@ export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) 
             <Download className="w-3.5 h-3.5" />
             Download Exceptions (.xlsx)
           </a>
+          {onOpenTab && (
+            <button
+              type="button"
+              onClick={() => onOpenTab('audit')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 bg-white text-slate-800 text-xs font-medium hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              Audit Trail <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -140,6 +156,9 @@ export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) 
             <table className="w-full text-xs text-left border-collapse whitespace-nowrap">
               <thead className="sticky top-0 bg-slate-900 text-white">
                 <tr>
+                  {onOpenReview && (
+                    <th className="py-2.5 px-3 font-medium border-r border-slate-800">Action</th>
+                  )}
                   {EXACT_26_HEADERS.map((h, i) => (
                     <th key={h} className="py-2.5 px-3 font-medium border-r border-slate-800">
                       <span className="text-slate-400 font-mono mr-1">{i + 1}.</span>
@@ -151,6 +170,17 @@ export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) 
               <tbody className="divide-y divide-slate-200">
                 {filteredTrainees.map((t) => (
                   <tr key={t.sr_no} className="hover:bg-slate-50">
+                    {onOpenReview && (
+                      <td className="py-2 px-3">
+                        <button
+                          type="button"
+                          onClick={() => onOpenReview(t.form_id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 border border-slate-300 bg-white text-[11px] font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Review <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      </td>
+                    )}
                     <td className="py-2 px-3 font-mono tabular-nums">{t.sr_no}</td>
                     <td className="py-2 px-3">{t.location}</td>
                     <td className="py-2 px-3 font-medium text-slate-900">{t.name}</td>
@@ -212,6 +242,7 @@ export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) 
                   <th className="py-2.5 px-3 text-right">Conf %</th>
                   <th className="py-2.5 px-3">Reason</th>
                   <th className="py-2.5 px-3">Review Status</th>
+                  {onOpenReview && <th className="py-2.5 px-3 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -226,6 +257,17 @@ export const ExcelExceptionsView: React.FC<Props> = ({ trainees, centreScope }) 
                     <td className="py-2 px-3 text-right font-mono tabular-nums">{ex.confidence_score}%</td>
                     <td className="py-2 px-3">{ex.reason}</td>
                     <td className="py-2 px-3 font-medium">{ex.review_status}</td>
+                    {onOpenReview && (
+                      <td className="py-2 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onOpenReview(ex.form_id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 bg-white text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                        >
+                          Fix in Queue <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

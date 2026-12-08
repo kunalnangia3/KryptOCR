@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -32,6 +33,7 @@ DATA_DIR = ROOT / "data"
 SIDECAR_DIR = ROOT / ".ocr_sidecar"
 CACHE_DIR = ROOT / ".cache"
 SIDE_CAR_PORT = 8001
+NPM = "npm.cmd" if os.name == "nt" else "npm"
 
 SIDE_CAR_SERVER_CODE = '''
 import importlib.util
@@ -222,10 +224,10 @@ def ensure_node_dependencies(rebuild: bool = False) -> None:
         raise RuntimeError("Node.js and npm are required to start the platform.")
     if not (ROOT / "node_modules").exists():
         log("node_modules not found — installing dependencies automatically...")
-        run_step(["npm", "install"])
+        run_step([NPM, "install"])
     if rebuild or not (ROOT / "dist" / "index.html").exists():
         log("Building production frontend bundle (dist/)...")
-        run_step(["npm", "run", "build"])
+        run_step([NPM, "run", "build"])
 
 
 def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = False) -> subprocess.Popen | None:
@@ -248,8 +250,10 @@ def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = Fa
             env[key] = sidecar_url
 
     venv_dir = SIDECAR_DIR / ".venv"
-    py_bin = venv_dir / "bin" / "python"
-    pip_bin = venv_dir / "bin" / "pip"
+    bin_dir = "Scripts" if os.name == "nt" else "bin"
+    exe = ".exe" if os.name == "nt" else ""
+    py_bin = venv_dir / bin_dir / f"python{exe}"
+    pip_bin = venv_dir / bin_dir / f"pip{exe}"
     if not py_bin.exists():
         log("Creating Python OCR sidecar virtual environment (.ocr_sidecar/.venv)...")
         try:
@@ -335,17 +339,23 @@ def setup_cloudflare_tunnel(port: int) -> subprocess.Popen | None:
         start_new_session=(os.name != "nt"),
     )
 
+    url_pattern = re.compile(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com")
+    log_path = CACHE_DIR / "cloudflared.log"
+
     def monitor_tunnel(p: subprocess.Popen):
         if not p.stdout:
             return
-        for line in p.stdout:
-            if ".trycloudflare.com" in line:
-                for token in line.split():
-                    if "https://" in token and ".trycloudflare.com" in token:
-                        clean_url = token.strip()
-                        print("\n" + "=" * 70, flush=True)
-                        print(f"🚀 KRYPTOCR CLOUDFLARE PUBLIC TUNNEL ACTIVE: {clean_url}", flush=True)
-                        print("=" * 70 + "\n", flush=True)
+        announced = False
+        with open(log_path, "w", encoding="utf-8") as fh:
+            for line in p.stdout:
+                fh.write(line)
+                fh.flush()
+                match = url_pattern.search(line)
+                if match and not announced:
+                    announced = True
+                    print("\n" + "=" * 70, flush=True)
+                    print(f"KRYPTOCR CLOUDFLARE PUBLIC TUNNEL ACTIVE: {match.group(0)}", flush=True)
+                    print("=" * 70 + "\n", flush=True)
 
     threading.Thread(target=monitor_tunnel, args=(proc,), daemon=True).start()
     return proc

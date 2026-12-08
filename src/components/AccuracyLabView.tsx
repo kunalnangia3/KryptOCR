@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, Flame } from 'lucide-react';
-import { AccuracyReportData } from '../types/platform';
+import { Download, RefreshCw, Flame, ArrowUpRight } from 'lucide-react';
+import { AccuracyReportData, NavTab } from '../types/platform';
 import { fetchJson } from '../utils/api';
 
 interface Props {
   hasData: boolean;
+  onOpenReview?: (formId: string) => void;
+  onOpenTab?: (tab: NavTab) => void;
 }
 
-export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
+export const AccuracyLabView: React.FC<Props> = ({ hasData, onOpenReview, onOpenTab }) => {
   const [report, setReport] = useState<AccuracyReportData | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -29,11 +31,20 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
 
   if (!hasData || !report || report.totalRecordsCompared === 0) {
     return (
-      <div className="bg-white border border-slate-200 p-10 text-center">
+      <div className="bg-white border border-slate-200 p-10 text-center space-y-3">
         <h2 className="text-lg font-semibold text-slate-900">Ground-Truth Accuracy Lab</h2>
-        <p className="text-sm text-slate-600 mt-1">
+        <p className="text-sm text-slate-600">
           Run the 50-Form OCR Batch from Batch Operations to measure real CER, WER, Precision, Recall, F1, and Exception Recall against the isolated ground-truth table.
         </p>
+        {onOpenTab && (
+          <button
+            type="button"
+            onClick={() => onOpenTab('operations')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
+          >
+            Go to Batch Operations <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
     );
   }
@@ -84,7 +95,16 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
             Computed directly by comparing actual Tesseract.js OCR output against the isolated ground_truth table (zero leakage into extraction).
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenTab && (
+            <button
+              type="button"
+              onClick={() => onOpenTab('batch-history')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              Batch Latency Trends <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             onClick={loadAccuracy}
             disabled={loading}
@@ -340,12 +360,23 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {report.showcaseExamples.map((ex, i) => (
-            <div key={i} className="border border-slate-200 p-4 bg-slate-50">
-              <div className="text-xs font-semibold text-slate-900">{ex.category}</div>
-              <div className="text-xs text-slate-500 font-mono mt-0.5">
-                Sr {ex.srNo} · {ex.formId} · {ex.ocrConfidence}% OCR · {ex.ekycStatus}
+            <div key={i} className="border border-slate-200 p-4 bg-slate-50 flex flex-col justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-slate-900">{ex.category}</div>
+                <div className="text-xs text-slate-500 font-mono mt-0.5">
+                  Sr {ex.srNo} · {ex.formId} · {ex.ocrConfidence}% OCR · {ex.ekycStatus}
+                </div>
+                <div className="text-xs text-slate-700 mt-2 leading-relaxed">{ex.note}</div>
               </div>
-              <div className="text-xs text-slate-700 mt-2 leading-relaxed">{ex.note}</div>
+              {onOpenReview && (
+                <button
+                  type="button"
+                  onClick={() => onOpenReview(ex.formId)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-800 hover:underline w-fit cursor-pointer"
+                >
+                  Open {ex.formId} in Review Queue <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -369,6 +400,7 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
                 <th className="py-2 px-2">Actual Status</th>
                 <th className="py-2 px-2">Expected</th>
                 <th className="py-2 px-2">Mismatched Fields</th>
+                {onOpenReview && <th className="py-2 px-2 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -385,6 +417,17 @@ export const AccuracyLabView: React.FC<Props> = ({ hasData }) => {
                   <td className="py-2 px-2 font-mono text-red-700">
                     {r.mismatchedFields.length > 0 ? r.mismatchedFields.join(', ') : '—'}
                   </td>
+                  {onOpenReview && (
+                    <td className="py-2 px-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onOpenReview(r.formId)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 border border-slate-300 bg-white text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                      >
+                        Review <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
