@@ -77,6 +77,16 @@ import {
 import { generateBatchSummaryPdfBuffer } from './server/services/pdfSummaryService.ts';
 import { runAutomatedVerificationSuite } from './server/services/testRunner.ts';
 import { validateTraineeCrossDocument } from './server/services/validator.ts';
+import {
+  authenticateUser,
+  destroySession,
+  getProvisionedUsersCatalog,
+  resolveRequestAcl,
+} from './server/services/authService.ts';
+import {
+  getPlatformSettings,
+  updatePlatformSettings,
+} from './server/services/settingsService.ts';
 
 const DOCS_DIR = path.resolve(process.cwd(), 'data', 'documents');
 const PREPROC_DIR = path.resolve(process.cwd(), 'data', 'preprocessed');
@@ -124,19 +134,7 @@ function maskAadhaarInText(text: string): string {
 }
 
 function getRequestAcl(req: Request) {
-  const role =
-    typeof req.headers['x-user-role'] === 'string' && req.headers['x-user-role'].trim()
-      ? req.headers['x-user-role'].trim()
-      : 'Central Administrator';
-  const scope =
-    typeof req.headers['x-centre-scope'] === 'string' && req.headers['x-centre-scope'].trim()
-      ? req.headers['x-centre-scope'].trim()
-      : 'All Centres';
-  return {
-    role,
-    scope,
-    isRestricted: CENTRE_RESTRICTED_ROLES.has(role),
-  };
+  return resolveRequestAcl(req);
 }
 
 async function startServer() {
@@ -198,6 +196,75 @@ async function startServer() {
       totalFixtures: manifestRows.length,
       fixtures: manifestRows,
     });
+  });
+
+  // Authentication & Server Session Management
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    try {
+      const { email, password } = req.body || {};
+      if (!email || !password) {
+        res.status(400).json({ error: 'Email and password are required.' });
+        return;
+      }
+      const clientIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
+      const result = authenticateUser(email, password, clientIp);
+      res.json(result);
+    } catch (err) {
+      const msg = (err as Error).message;
+      const status = msg.includes('RATE_LIMITED') ? 429 : 401;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const authHeader = req.headers['authorization'];
+    let token = '';
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice(7).trim();
+    } else if (typeof req.headers['x-session-token'] === 'string') {
+      token = req.headers['x-session-token'].trim();
+    }
+    if (token) {
+      destroySession(token);
+    }
+    res.json({ status: 'ok', message: 'Logged out successfully.' });
+  });
+
+  app.get('/api/auth/session', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    res.json({
+      isAuthenticated: acl.isAuthenticated,
+      isDemoMode: acl.isDemoMode,
+      role: acl.role,
+      centreScope: acl.scope,
+      userEmail: acl.userEmail,
+      userName: acl.userName,
+    });
+  });
+
+  app.get('/api/auth/provisioned-catalog', (_req: Request, res: Response) => {
+    res.json({ users: getProvisionedUsersCatalog() });
+  });
+
+  // Settings & Configuration Endpoints (SQLite Persisted)
+  app.get('/api/settings', (_req: Request, res: Response) => {
+    res.json(getPlatformSettings());
+  });
+
+  app.post('/api/settings', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor' || acl.role === 'Reviewer') {
+      res.status(403).json({
+        error: `Forbidden: Role "${acl.role}" cannot modify platform configuration. Central Administrator or Manager required.`,
+      });
+      return;
+    }
+    try {
+      const updated = updatePlatformSettings(req.body || {}, acl.userName || acl.role);
+      res.json(updated);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   // Overview KPIs
@@ -1473,7 +1540,8 @@ async function startServer() {
                 days_to_expiry, dependents, owner_driver, abha_no, job_role, job_code,
                 email, youtube, facebook, instagram, ekyc_status, ekyc_remarks,
                 has_aadhaar_doc, has_dl_doc, doc_quality, overall_ocr_confidence,
-                processing_time_ms, human_reviewed, reviewer_id, reviewed_at
+                processing_time_ms, human_reviewed, reviewer_id, reviewed_at,
+                assigned_reviewer, review_priority, sla_due_at
          FROM trainees${where} ORDER BY sr_no ASC`
       )
       .all(...params);
@@ -1513,7 +1581,7 @@ async function startServer() {
     res.json({ trainee, extractions, exceptions, auditLogs, savedAnnotations });
   });
 
-  // Human-in-the-Loop Correction / Approval / Rejection / High-Contrast Reprocessing / Optional N/A
+  // Human-in-the-Loop Correction / Approval / Rejection / Reprocessing / Reviewer Assignment / Escalation
   app.post('/api/trainees/:formId/review', async (req: Request, res: Response) => {
     const acl = getRequestAcl(req);
     const { formId } = req.params;
@@ -1526,7 +1594,7 @@ async function startServer() {
       userAuthorizedExternalAi = false,
       annotations = [],
     } = req.body as {
-      action: 'correct_and_revalidate' | 'approve' | 'reject' | 'reprocess' | 'mark_na';
+      action: 'correct_and_revalidate' | 'approve' | 'reject' | 'reprocess' | 'mark_na' | 'assign_reviewer' | 'escalate';
       reviewerId?: string;
       reason?: string;
       updates?: Record<string, string>;
@@ -1565,6 +1633,74 @@ async function startServer() {
 
     const nowIso = new Date().toISOString();
     const prevStatus = String(trainee.ekyc_status);
+
+    if (action === 'assign_reviewer') {
+      const assigned = typeof req.body?.assignedReviewer === 'string' ? req.body.assignedReviewer.trim() : reviewerId;
+      const priority = typeof req.body?.priority === 'string' ? req.body.priority : 'Standard';
+      db.prepare(`
+        UPDATE trainees SET
+          assigned_reviewer = ?,
+          review_priority = ?,
+          updated_at = ?
+        WHERE form_id = ?
+      `).run(assigned, priority, nowIso, formId);
+
+      db.prepare(`
+        INSERT INTO audit_history (
+          form_id, sr_no, field_name, original_ocr_value, original_confidence,
+          corrected_value, reviewer_id, action_type, reason, previous_status, new_status, timestamp
+        ) VALUES (?, ?, 'ASSIGNED_REVIEWER', ?, ?, ?, ?, 'assign_reviewer', ?, ?, ?, ?)
+      `).run(
+        formId,
+        Number(trainee.sr_no),
+        String(trainee.assigned_reviewer || 'Unassigned'),
+        Number(trainee.overall_ocr_confidence),
+        `${assigned} (Priority: ${priority})`,
+        reviewerId,
+        reason || 'Reviewer assignment updated',
+        prevStatus,
+        prevStatus,
+        nowIso
+      );
+
+      const updated = db.prepare('SELECT * FROM trainees WHERE form_id = ?').get(formId);
+      res.json({ trainee: updated, newStatus: prevStatus, remarks: `Assigned to ${assigned}` });
+      return;
+    }
+
+    if (action === 'escalate') {
+      const note = typeof req.body?.escalationNote === 'string' ? req.body.escalationNote.trim() : reason;
+      const nextRemarks = `Supervisor Escalation: ${note}`;
+      db.prepare(`
+        UPDATE trainees SET
+          review_priority = 'High',
+          ekyc_remarks = ?,
+          updated_at = ?
+        WHERE form_id = ?
+      `).run(nextRemarks, nowIso, formId);
+
+      db.prepare(`
+        INSERT INTO audit_history (
+          form_id, sr_no, field_name, original_ocr_value, original_confidence,
+          corrected_value, reviewer_id, action_type, reason, previous_status, new_status, timestamp
+        ) VALUES (?, ?, 'SUPERVISOR_ESCALATION', ?, ?, ?, ?, 'escalate', ?, ?, ?, ?)
+      `).run(
+        formId,
+        Number(trainee.sr_no),
+        String(trainee.ekyc_remarks),
+        Number(trainee.overall_ocr_confidence),
+        nextRemarks,
+        reviewerId,
+        reason || 'Escalated to Centre Manager for review',
+        prevStatus,
+        prevStatus,
+        nowIso
+      );
+
+      const updated = db.prepare('SELECT * FROM trainees WHERE form_id = ?').get(formId);
+      res.json({ trainee: updated, newStatus: prevStatus, remarks: nextRemarks });
+      return;
+    }
     const editableFields = [
       'name',
       'dob',

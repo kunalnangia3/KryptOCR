@@ -207,6 +207,30 @@ export interface TraineeRecord {
   human_reviewed: number;
   reviewer_id: string | null;
   reviewed_at: string | null;
+  assigned_reviewer?: string | null;
+  review_priority?: 'High' | 'Medium' | 'Standard';
+  sla_due_at?: string | null;
+}
+
+export interface PlatformSettings {
+  defaultOcrEngine: string;
+  workerConcurrency: number;
+  confidenceThreshold: number;
+  retentionDays: number;
+  digestTime: string;
+  opsEmail: string;
+  disableExternalAi: boolean;
+  autoVerifyThreshold: number;
+  slaHours: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AuthSessionUser {
+  email: string;
+  name: string;
+  role: string;
+  centreScope: string;
 }
 
 export interface ValidationException {

@@ -1,5 +1,14 @@
 let activeUserRole = 'Central Administrator';
 let activeCentreScope = 'All Centres';
+let activeSessionToken: string | null = null;
+
+export function setAuthSessionToken(token: string | null) {
+  activeSessionToken = token;
+}
+
+export function getAuthSessionToken(): string | null {
+  return activeSessionToken;
+}
 
 export function setApiAccessContext(role: string, scope: string) {
   activeUserRole = role || 'Central Administrator';
@@ -45,6 +54,10 @@ async function executeWithRetry<T>(url: string, init?: RequestInit): Promise<T> 
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const headers = new Headers(init?.headers || {});
+    if (activeSessionToken) {
+      if (!headers.has('authorization')) headers.set('authorization', `Bearer ${activeSessionToken}`);
+      if (!headers.has('x-session-token')) headers.set('x-session-token', activeSessionToken);
+    }
     if (!headers.has('x-user-role')) headers.set('x-user-role', activeUserRole);
     if (!headers.has('x-centre-scope')) headers.set('x-centre-scope', activeCentreScope);
 

@@ -129,8 +129,11 @@ KryptOCR connects every stage of document processing through direct cross-view C
    - Click any showcase outlier or per-record table row (`Review`) to jump straight into the Human Review Queue on that exact Form ID.
 
 4. **Human Review Queue & Interactive BBox Workbench (`HumanReviewView`)**
-   - **Queue Search Bar**: Filter & jump instantly by Form ID (`DBS-2026-0001`), Serial Number, Trainee Name, Driving Licence, or Training Centre (auto-switches filter to `All` when jumping to Verified records).
-   - **Confidence Color Coding**: Fields are coded Green (`>=95%`), Amber (`80–94.99%`), and Red (`<80%`) from per-field OCR metadata.
+   - **Queue Search Bar & Multi-Hit Jump**: Filter & jump instantly by Form ID (`DBS-2026-0001`), Serial Number, Trainee Name, Driving Licence, or Training Centre.
+   - **Reviewer Assignment & Priority Routing**: Persistent assignment of trainee reviews to specific regional officers or operations pools, with dynamic priority classification (High P0, Medium P1, Standard P2).
+   - **SLA Aging Indicators & Supervisor Escalation**: Real-time SLA indicators (<24h / 48h / Overdue breach) and one-click escalation to Centre Managers for anomalous documents.
+   - **Case-Level Document Package Completeness Checklist**: Visual integrity checks across the 3-document package (Application Form, Aadhaar Card with Verhoeff Mod-10 check, and Driving Licence with validity dates).
+   - **Keyboard-Driven Rapid Review**: Accelerate verification with `Ctrl+Enter` (Approve), `[` and `]` (Cycle document scans), and `?` (Shortcuts cheat sheet modal).
    - **Interactive Bounding-Box Annotations**: Click and drag directly on scanned document images to draw/save persistent coordinate regions (`review_annotations`) tied to corrected fields.
    - **Side-by-Side Verification Modal**: Zoomable full-screen split view comparing raw/preprocessed scan vs structured edits, inline **Live OCR Engine Switcher**, high-contrast preprocessing retry (`high_contrast_threshold_v2`), **Mark N/A**, and **Approve / Reject / Needs Info** actions logged immutably in `audit_history`.
 
@@ -147,6 +150,11 @@ KryptOCR connects every stage of document processing through direct cross-view C
 8. **Audit Trail & Architecture Deliverables (`AuditTrailView`, `ArchitectureDeliverablesView`)**
    - Searchable 180-day CERT-In-aligned immutable audit timeline (`audit_history`).
    - Live exportable **Cloudflare Workers + D1 Starter App (`.zip`)**, **FastAPI + Docker Offline Bundle (`.zip`)**, **OpenAPI JSON & Swagger UI (`/api/docs`)**, CSO Approach Note (`.md`), `OFFLINE_TEST.md`, and live `TEST-01`..`TEST-06` verification runner.
+
+9. **100% Configurable Settings & Session Security (`SettingsView`)**
+   - **SQLite Persistence (`app_settings`)**: Default OCR engines, worker concurrency (2–8 threads), validation confidence thresholds (80–99%), SLA target hours (24h, 48h, 72h), and 180-day retention policies persist across server restarts.
+   - **Server-Validated Session Identity (`auth_sessions`)**: PBKDF2/SHA-256 authenticated sessions with 60-second IP rate limiting, replacing client-side header spoofing with server-authoritative role and centre scoping.
+   - **Air-Gapped AI Isolation Control**: Global runtime enforcement of `DISABLE_EXTERNAL_AI=true`.
 
 ---
 

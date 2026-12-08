@@ -370,6 +370,9 @@ function initSchema(db: Database.Database) {
     'ALTER TABLE ocr_extractions ADD COLUMN classification_confidence REAL NOT NULL DEFAULT 98.0',
     'ALTER TABLE batch_jobs ADD COLUMN retry_parent_batch_id TEXT',
     "ALTER TABLE batch_jobs ADD COLUMN ocr_engine TEXT NOT NULL DEFAULT 'tesseract_local'",
+    'ALTER TABLE trainees ADD COLUMN assigned_reviewer TEXT',
+    "ALTER TABLE trainees ADD COLUMN review_priority TEXT NOT NULL DEFAULT 'Standard'",
+    'ALTER TABLE trainees ADD COLUMN sla_due_at TEXT',
   ];
   for (const sql of schemaMigrations) {
     try {

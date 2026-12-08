@@ -13,6 +13,16 @@ import {
   ZoomOut,
   Search,
   ArrowUpRight,
+  UserCheck,
+  AlertTriangle,
+  Clock,
+  Flag,
+  ArrowUpCircle,
+  Keyboard,
+  HelpCircle,
+  CheckCircle2,
+  XCircle,
+  FileCheck,
 } from 'lucide-react';
 import {
   AuditLogEntry,
@@ -23,6 +33,34 @@ import {
   ValidationException,
 } from '../types/platform';
 import { fetchJson } from '../utils/api';
+
+export function getSlaBadge(trainee: TraineeRecord): { label: string; color: string } {
+  if (trainee.ekyc_status === 'Verified') {
+    return { label: 'Verified', color: 'text-emerald-700 bg-emerald-50 border-emerald-300' };
+  }
+  if (!trainee.sla_due_at) {
+    return { label: '48h SLA', color: 'text-slate-600 bg-slate-100 border-slate-300' };
+  }
+  const now = Date.now();
+  const due = new Date(trainee.sla_due_at).getTime();
+  const diffHours = Math.round((due - now) / (1000 * 60 * 60));
+  if (diffHours < 0) {
+    return {
+      label: `Overdue (+${Math.abs(diffHours)}h)`,
+      color: 'text-red-700 bg-red-50 border-red-300',
+    };
+  }
+  if (diffHours <= 12) {
+    return {
+      label: `Due Soon (${diffHours}h)`,
+      color: 'text-amber-800 bg-amber-50 border-amber-300',
+    };
+  }
+  return {
+    label: `${diffHours}h SLA`,
+    color: 'text-slate-700 bg-slate-100 border-slate-300',
+  };
+}
 
 interface Props {
   trainees: TraineeRecord[];
@@ -109,6 +147,13 @@ export const HumanReviewView: React.FC<Props> = ({
   // Side-by-Side Verification Modal State
   const [showSideBySideModal, setShowSideBySideModal] = useState(false);
   const [modalZoom, setModalZoom] = useState<100 | 150>(100);
+
+  // SLA & Reviewer Assignment State
+  const [assignedReviewer, setAssignedReviewer] = useState<string>('');
+  const [reviewPriority, setReviewPriority] = useState<'High' | 'Medium' | 'Standard'>('Standard');
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [escalationModalOpen, setEscalationModalOpen] = useState(false);
+  const [escalationReason, setEscalationReason] = useState('Escalated to Centre Manager due to cross-document discrepancy');
 
   // Interactive Bounding Box Annotation State
   const [isAnnotating, setIsAnnotating] = useState(false);
@@ -198,6 +243,8 @@ export const HumanReviewView: React.FC<Props> = ({
           }))
         );
         if (d.trainee) {
+          setAssignedReviewer(d.trainee.assigned_reviewer || '');
+          setReviewPriority(d.trainee.review_priority || 'Standard');
           setEdits({
             name: d.trainee.name || '',
             dob: d.trainee.dob || '',
@@ -216,6 +263,96 @@ export const HumanReviewView: React.FC<Props> = ({
       })
       .catch(() => {});
   }, [selectedFormId]);
+
+  // Global Keyboard Shortcuts (Ctrl+Enter to approve, [/] to switch doc scans, ? for cheat sheet)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        submitAction('approve');
+      } else if (e.key === '[') {
+        e.preventDefault();
+        if (detail?.extractions?.length) {
+          setActiveDocIdx((prev) => (prev > 0 ? prev - 1 : detail.extractions.length - 1));
+        }
+      } else if (e.key === ']') {
+        e.preventDefault();
+        if (detail?.extractions?.length) {
+          setActiveDocIdx((prev) => (prev < detail.extractions.length - 1 ? prev + 1 : 0));
+        }
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((v) => !v);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [detail, selectedFormId, edits, reason, reprocessEngine, annotations]);
+
+  async function handleAssignReviewer(reviewer: string, priority: 'High' | 'Medium' | 'Standard') {
+    if (!selectedFormId) return;
+    setSaving(true);
+    try {
+      await fetchJson(`/api/trainees/${encodeURIComponent(selectedFormId)}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'assign_reviewer',
+          reviewerId,
+          assignedReviewer: reviewer,
+          priority,
+          reason: `Reviewer assigned to ${reviewer} (Priority: ${priority})`,
+        }),
+      });
+      setFeedback(`Reviewer assigned: ${reviewer} (Priority: ${priority})`);
+      onReviewSaved();
+      const updated = await fetchJson<DetailResponse>(
+        `/api/trainees/${encodeURIComponent(selectedFormId)}`
+      );
+      setDetail(updated);
+    } catch (err: any) {
+      setFeedback(`Assignment error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleEscalate() {
+    if (!selectedFormId) return;
+    setSaving(true);
+    try {
+      await fetchJson(`/api/trainees/${encodeURIComponent(selectedFormId)}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'escalate',
+          reviewerId,
+          escalationNote: escalationReason || 'Escalated to Centre Manager due to verification anomaly',
+          reason: escalationReason || 'Escalated to Centre Manager due to verification anomaly',
+        }),
+      });
+      setFeedback('Record successfully escalated to Centre Manager for priority review.');
+      setEscalationModalOpen(false);
+      onReviewSaved();
+      const updated = await fetchJson<DetailResponse>(
+        `/api/trainees/${encodeURIComponent(selectedFormId)}`
+      );
+      setDetail(updated);
+    } catch (err: any) {
+      setFeedback(`Escalation error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handlePreviewSwitchEngine() {
     if (!selectedFormId) return;
@@ -513,6 +650,15 @@ export const HumanReviewView: React.FC<Props> = ({
                   : t.ekyc_status === 'Pending review'
                     ? 'text-amber-700'
                     : 'text-red-700';
+              const sla = getSlaBadge(t);
+              const priority = t.review_priority || 'Standard';
+              const priorityBadge =
+                priority === 'High'
+                  ? 'bg-red-100 text-red-800 border-red-300'
+                  : priority === 'Medium'
+                    ? 'bg-amber-100 text-amber-800 border-amber-300'
+                    : 'bg-slate-100 text-slate-700 border-slate-300';
+
               return (
                 <button
                   key={t.form_id}
@@ -525,11 +671,33 @@ export const HumanReviewView: React.FC<Props> = ({
                 >
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span>Sr {t.sr_no} · {t.form_id}</span>
-                    <span>{t.overall_ocr_confidence}%</span>
+                    <span className="font-semibold">{t.overall_ocr_confidence}%</span>
                   </div>
                   <div className="text-sm font-medium mt-0.5 truncate">{t.name}</div>
                   <div className={`text-xs mt-1 ${active ? 'text-slate-300' : statusColor}`}>
                     {t.ekyc_status} · {t.training_centre}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2 pt-1.5 border-t border-slate-200/40 text-[10px] font-mono">
+                    <span
+                      className={`px-1.5 py-0.5 border ${
+                        active ? 'bg-slate-800 text-slate-200 border-slate-700' : priorityBadge
+                      }`}
+                    >
+                      {priority}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 border ${
+                        active ? 'bg-slate-800 text-slate-200 border-slate-700' : sla.color
+                      }`}
+                    >
+                      {sla.label}
+                    </span>
+                    {t.assigned_reviewer && (
+                      <span className={`text-[10px] truncate max-w-[120px] ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                        👤 {t.assigned_reviewer.split(' ')[0]}
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -539,7 +707,163 @@ export const HumanReviewView: React.FC<Props> = ({
 
         {/* Document Preview + Interactive BBox Annotations + Cross-Doc Editor */}
         {detail && detail.trainee && (
-          <div className="lg:col-span-9 space-y-6">
+          <div className="lg:col-span-9 space-y-4">
+            {/* Reviewer Assignment & SLA Priority Bar */}
+            <div className="bg-white border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5 text-slate-600" />
+                  <span className="font-semibold text-slate-700">Assignee:</span>
+                  <select
+                    value={assignedReviewer}
+                    onChange={(e) => {
+                      const rev = e.target.value;
+                      setAssignedReviewer(rev);
+                      handleAssignReviewer(rev, reviewPriority);
+                    }}
+                    disabled={saving || userRole === 'Auditor'}
+                    className="px-2 py-1 border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none"
+                  >
+                    <option value="">-- Unassigned --</option>
+                    <option value="Sneha Deshmukh (Reviewer)">Sneha Deshmukh (Reviewer)</option>
+                    <option value="Rajesh Kulkarni (CM)">Rajesh Kulkarni (CM)</option>
+                    <option value="Karthik Rao (Operator)">Karthik Rao (Operator)</option>
+                    <option value="Central Ops Pool">Central Ops Pool</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const self = 'Sneha Deshmukh (Reviewer)';
+                      setAssignedReviewer(self);
+                      handleAssignReviewer(self, reviewPriority);
+                    }}
+                    disabled={saving || userRole === 'Auditor'}
+                    className="px-2 py-1 bg-slate-50 border border-slate-300 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Assign to Me
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Flag className="w-3.5 h-3.5 text-slate-600" />
+                  <span className="font-semibold text-slate-700">Priority:</span>
+                  <select
+                    value={reviewPriority}
+                    onChange={(e) => {
+                      const p = e.target.value as 'High' | 'Medium' | 'Standard';
+                      setReviewPriority(p);
+                      handleAssignReviewer(assignedReviewer, p);
+                    }}
+                    disabled={saving || userRole === 'Auditor'}
+                    className="px-2 py-1 border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none"
+                  >
+                    <option value="Standard">Standard (P2)</option>
+                    <option value="Medium">Medium (P1)</option>
+                    <option value="High">High (P0 Urgency)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5 text-xs font-mono">
+                  <Clock className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="text-slate-500">SLA:</span>
+                  <span
+                    className={`px-2 py-0.5 border font-semibold ${
+                      getSlaBadge(detail.trainee).color
+                    }`}
+                  >
+                    {getSlaBadge(detail.trainee).label}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowShortcutsModal(true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 border border-slate-300 bg-slate-50 text-[11px] text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  title="Keyboard Shortcuts Cheat Sheet (?)"
+                >
+                  <Keyboard className="w-3 h-3 text-slate-600" />
+                  Shortcuts
+                </button>
+              </div>
+            </div>
+
+            {/* Case-Level Document Package Completeness & Integrity Checklist */}
+            <div className="bg-white border border-slate-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <FileCheck className="w-4 h-4 text-slate-700" />
+                  Case-Level Document Package Completeness &amp; Multi-Doc Consistency
+                </span>
+                <span className="text-[11px] font-mono text-slate-500">
+                  Target: 3-Scan Complete Package
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                {/* Application Form */}
+                <div className="border border-slate-200 p-2.5 bg-slate-50 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">Application Form</div>
+                    <div className="text-[11px] text-slate-600">
+                      Scanned &amp; Extracted (
+                      {detail.extractions.find((e) => e.doc_type === 'Form')?.doc_confidence ||
+                        detail.trainee.overall_ocr_confidence}
+                      % conf)
+                    </div>
+                  </div>
+                </div>
+
+                {/* Aadhaar Card */}
+                <div
+                  className={`border p-2.5 flex items-start gap-2 ${
+                    detail.trainee.has_aadhaar_doc && detail.trainee.aadhaar_verhoeff_valid
+                      ? 'border-emerald-200 bg-emerald-50/50'
+                      : 'border-amber-200 bg-amber-50/50'
+                  }`}
+                >
+                  {detail.trainee.has_aadhaar_doc && detail.trainee.aadhaar_verhoeff_valid ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">Aadhaar Card</div>
+                    <div className="text-[11px] font-mono text-slate-600 truncate">
+                      {detail.trainee.aadhaar_masked || 'Missing'} ·{' '}
+                      {detail.trainee.aadhaar_verhoeff_valid ? 'Verhoeff Valid' : 'Checksum Failed'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Driving Licence */}
+                <div
+                  className={`border p-2.5 flex items-start gap-2 ${
+                    detail.trainee.has_dl_doc && (detail.trainee.days_to_expiry ?? 0) >= 0
+                      ? 'border-emerald-200 bg-emerald-50/50'
+                      : 'border-red-200 bg-red-50/50'
+                  }`}
+                >
+                  {detail.trainee.has_dl_doc && (detail.trainee.days_to_expiry ?? 0) >= 0 ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">Driving Licence</div>
+                    <div className="text-[11px] font-mono text-slate-600 truncate">
+                      {detail.trainee.dl_no || 'Missing'} ·{' '}
+                      {(detail.trainee.days_to_expiry ?? 0) >= 0
+                        ? `${detail.trainee.dl_type || 'Valid'}`
+                        : 'Expired'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
               {/* Left: Original & Preprocessed Scan Preview with BBox Drawing */}
               <div className="xl:col-span-6 bg-white border border-slate-200 p-4 space-y-3">
@@ -865,6 +1189,15 @@ export const HumanReviewView: React.FC<Props> = ({
                   >
                     <X className="w-3.5 h-3.5" />
                     Reject
+                  </button>
+                  <button
+                    onClick={() => setEscalationModalOpen(true)}
+                    disabled={saving || userRole === 'Auditor'}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 border border-amber-600 text-amber-700 text-xs font-medium hover:bg-amber-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    title="Escalate conflicting exception or high-risk case to Centre Manager"
+                  >
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
+                    Escalate to Manager
                   </button>
                 </div>
 
@@ -1226,6 +1559,129 @@ export const HumanReviewView: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Escalation to Centre Manager Modal */}
+      {escalationModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-300 shadow-xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <ArrowUpCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Escalate Case to Centre Manager</h3>
+                  <p className="text-xs text-slate-500 font-mono mt-0.5">
+                    {detail?.trainee?.form_id} · {detail?.trainee?.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEscalationModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Escalating flags this trainee record as <strong>High Priority (P0)</strong> and creates an immutable audit trail entry.
+              Regional Centre Managers and Central Administrators will receive real-time supervisor alerts.
+            </p>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Reason for Escalation
+              </label>
+              <textarea
+                value={escalationReason}
+                onChange={(e) => setEscalationReason(e.target.value)}
+                rows={3}
+                className="w-full px-3 py-2 border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+                placeholder="Describe the discrepancy, fraudulent pattern, or OCR ambiguity requiring supervisor sign-off..."
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setEscalationModalOpen(false)}
+                className="px-3.5 py-2 border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleEscalate}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                Confirm Escalation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Cheat Sheet Modal */}
+      {showShortcutsModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-300 shadow-xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-5 h-5 text-slate-700 shrink-0" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Human Review Keyboard Shortcuts
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100 text-xs">
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Approve Trainee Verification</span>
+                <kbd className="px-2 py-1 bg-slate-100 border border-slate-300 font-mono text-[11px] text-slate-800 rounded">
+                  Ctrl + Enter
+                </kbd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Cycle to Previous Document Scan</span>
+                <kbd className="px-2 py-1 bg-slate-100 border border-slate-300 font-mono text-[11px] text-slate-800 rounded">
+                  [
+                </kbd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Cycle to Next Document Scan</span>
+                <kbd className="px-2 py-1 bg-slate-100 border border-slate-300 font-mono text-[11px] text-slate-800 rounded">
+                  ]
+                </kbd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Toggle Shortcuts Cheat Sheet</span>
+                <kbd className="px-2 py-1 bg-slate-100 border border-slate-300 font-mono text-[11px] text-slate-800 rounded">
+                  ?
+                </kbd>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowShortcutsModal(false)}
+                className="px-4 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
+              >
+                Got It
+              </button>
             </div>
           </div>
         </div>

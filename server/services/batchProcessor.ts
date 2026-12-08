@@ -5,6 +5,7 @@ import { OcrEngineId, runMultiEngineOcr } from './ocrAdapters.ts';
 import { getOcrWorkerPool, OcrDocExtraction, runLocalOcrOnImage } from './ocrPipeline.ts';
 import { generate50SyntheticForms, GeneratedFixtureMeta } from './syntheticGenerator.ts';
 import { validateTraineeCrossDocument } from './validator.ts';
+import { getPlatformSettings } from './settingsService.ts';
 
 export interface BatchProgressState {
   batchId: string;
@@ -212,14 +213,14 @@ export async function runFull50FormBatch(
       contact_no, assessment_date, dl_no, dl_type, license_expiry_date, days_to_expiry,
       dependents, owner_driver, abha_no, job_role, job_code, email, youtube, facebook, instagram,
       ekyc_status, ekyc_remarks, has_aadhaar_doc, has_dl_doc, doc_quality, overall_ocr_confidence,
-      processing_time_ms, created_at, updated_at
+      processing_time_ms, created_at, updated_at, assigned_reviewer, review_priority, sla_due_at
     ) VALUES (
       @sr_no, @form_id, @batch_id, @training_centre, @location, @name, @aadhaar_masked, @aadhaar_hash,
       @aadhaar_verhoeff_valid, @dob, @gender, @religion, @vulnerability, @annual_income, @education,
       @contact_no, @assessment_date, @dl_no, @dl_type, @license_expiry_date, @days_to_expiry,
       @dependents, @owner_driver, @abha_no, @job_role, @job_code, @email, @youtube, @facebook, @instagram,
       @ekyc_status, @ekyc_remarks, @has_aadhaar_doc, @has_dl_doc, @doc_quality, @overall_ocr_confidence,
-      @processing_time_ms, @created_at, @updated_at
+      @processing_time_ms, @created_at, @updated_at, @assigned_reviewer, @review_priority, @sla_due_at
     )
   `);
 
@@ -277,6 +278,19 @@ export async function runFull50FormBatch(
         seenDl.set(normDl, rec.sr_no);
       }
 
+      const platformSettings = getPlatformSettings();
+      let reviewPriority: 'High' | 'Medium' | 'Standard' = 'Standard';
+      let slaDueAt: string | null = null;
+      if (rec.ekyc_status === 'Failed') {
+        reviewPriority = 'High';
+        const slaHours = Math.max(12, Math.round((platformSettings.slaHours || 48) / 2));
+        slaDueAt = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+      } else if (rec.ekyc_status === 'Pending review') {
+        reviewPriority = 'Medium';
+        const slaHours = platformSettings.slaHours || 48;
+        slaDueAt = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+      }
+
       insertTrainee.run({
         ...rec,
         batch_id: batchId,
@@ -287,6 +301,9 @@ export async function runFull50FormBatch(
         processing_time_ms: durationMs,
         created_at: nowIso,
         updated_at: nowIso,
+        assigned_reviewer: null,
+        review_priority: reviewPriority,
+        sla_due_at: slaDueAt,
       });
 
       const acceptedSummary = JSON.stringify({

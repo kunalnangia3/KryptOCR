@@ -470,7 +470,12 @@ export default function App() {
             <ArchitectureDeliverablesView onOpenTab={setActiveTab} />
           )}
           {activeTab === 'settings' && (
-            <SettingsView userRole={userRole} centreScope={centreScope} />
+            <SettingsView
+              userRole={userRole}
+              centreScope={centreScope}
+              onRoleChange={setUserRole}
+              onScopeChange={setCentreScope}
+            />
           )}
         </main>
       </div>
