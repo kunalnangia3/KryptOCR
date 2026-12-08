@@ -65,6 +65,14 @@ import {
   MANDATORY_15_QUESTIONS,
   run15QuestionBenchmark,
 } from './server/services/ragEngine.ts';
+import {
+  ALLOWED_CHAT_MODELS,
+  analyzeUploadedOfficeOrPdfDocument,
+  CHAT_ROLE_SYSTEM_INSTRUCTIONS,
+  runGeminiDecisionTriage,
+  runGeminiMultiTurnChat,
+} from './server/services/geminiStudio.ts';
+import { generateBatchSummaryPdfBuffer } from './server/services/pdfSummaryService.ts';
 import { runAutomatedVerificationSuite } from './server/services/testRunner.ts';
 import { validateTraineeCrossDocument } from './server/services/validator.ts';
 
@@ -75,6 +83,11 @@ const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
 const upload = multer({
   dest: UPLOADS_DIR,
   limits: { fileSize: 10 * 1024 * 1024, files: 3 },
+});
+
+const docAnalyzeUpload = multer({
+  dest: UPLOADS_DIR,
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
 });
 
 const CENTRE_RESTRICTED_ROLES = new Set([
@@ -129,6 +142,18 @@ async function startServer() {
   startDailyDigestScheduler();
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+  app.use((_req: Request, res: Response, next) => {
+    const startNs = process.hrtime.bigint();
+    const origWriteHead = res.writeHead.bind(res);
+    res.writeHead = ((...args: unknown[]) => {
+      if (!res.headersSent) {
+        const durMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+        res.setHeader('Server-Timing', `app;dur=${durMs.toFixed(2)}`);
+      }
+      return origWriteHead(...(args as Parameters<typeof res.writeHead>));
+    }) as typeof res.writeHead;
+    next();
+  });
 
   // Health & Masters
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -312,6 +337,99 @@ async function startServer() {
     );
     res.setHeader('Content-Disposition', `attachment; filename="KryptOCR_Batch_${safeBatchId}.xlsx"`);
     res.send(buf);
+  });
+
+  app.get('/api/batches/:batchId/summary-pdf', async (req: Request, res: Response) => {
+    try {
+      const rawBatchId = String(req.params.batchId || '').trim();
+      if (!rawBatchId) {
+        res.status(400).json({ error: 'batchId is required.' });
+        return;
+      }
+      const safeBatchId = rawBatchId.replace(/[^A-Za-z0-9_-]/g, '');
+      const pdfBuf = await generateBatchSummaryPdfBuffer(rawBatchId);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="KryptOCR_Batch_Summary_${safeBatchId || 'BATCH'}.pdf"`
+      );
+      res.send(pdfBuf);
+    } catch (err) {
+      const msg = (err as Error).message;
+      res.status(msg.includes('not found') ? 404 : 500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/bench/run', (_req: Request, res: Response) => {
+    const t0 = performance.now();
+    const probeTimes: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const s = performance.now();
+      db.prepare('SELECT COUNT(*) AS cnt FROM trainees').get();
+      db.prepare('SELECT form_id, ekyc_status, overall_ocr_confidence FROM trainees LIMIT 50').all();
+      probeTimes.push(performance.now() - s);
+    }
+    probeTimes.sort((a, b) => a - b);
+    const p50DbMs = Math.round(probeTimes[Math.floor(probeTimes.length * 0.5)] * 100) / 100;
+    const p95DbMs = Math.round(probeTimes[Math.min(probeTimes.length - 1, Math.floor(probeTimes.length * 0.95))] * 100) / 100;
+
+    const latestBatch = db
+      .prepare('SELECT * FROM batch_jobs ORDER BY started_at DESC LIMIT 1')
+      .get() as
+      | {
+          batch_id: string;
+          ocr_engine?: string;
+          status: string;
+          total_forms: number;
+          processed_forms: number;
+          total_duration_ms: number;
+          avg_duration_ms: number;
+        }
+      | undefined;
+
+    const docMetrics = latestBatch
+      ? (db
+          .prepare('SELECT * FROM batch_doc_metrics WHERE batch_id = ? ORDER BY doc_type ASC')
+          .all(latestBatch.batch_id) as Record<string, unknown>[])
+      : [];
+
+    const accuracyStart = performance.now();
+    const acc = evaluateAgainstGroundTruth();
+    const accuracyEvalMs = Math.round((performance.now() - accuracyStart) * 100) / 100;
+
+    const counts = db.prepare('SELECT COUNT(*) AS total FROM trainees').get() as { total: number };
+    const batchesCount = db.prepare('SELECT COUNT(*) AS total FROM batch_jobs').get() as { total: number };
+    const rssMb = Math.round((process.memoryUsage().rss / 1024 / 1024) * 10) / 10;
+
+    res.json({
+      measuredAt: new Date().toISOString(),
+      traineesLoaded: counts.total,
+      batchesRecorded: batchesCount.total,
+      sqlitePragmas: { journalMode: 'WAL', synchronous: 'NORMAL', tempStore: 'MEMORY' },
+      dbProbeLatency: { samples: probeTimes.length, p50Ms: p50DbMs, p95Ms: p95DbMs },
+      accuracyEvalMs,
+      fieldExactMatchPct: acc.fieldExactMatchPct,
+      latestBatch: latestBatch
+        ? {
+            batchId: latestBatch.batch_id,
+            ocrEngine: latestBatch.ocr_engine || 'tesseract_local',
+            status: latestBatch.status,
+            totalForms: latestBatch.total_forms,
+            processedForms: latestBatch.processed_forms,
+            totalDurationMs: latestBatch.total_duration_ms,
+            avgDurationPerFormMs: latestBatch.avg_duration_ms,
+            docsPerSec:
+              latestBatch.total_duration_ms > 0
+                ? Math.round(
+                    ((latestBatch.total_forms * 3) / (latestBatch.total_duration_ms / 1000)) * 100
+                  ) / 100
+                : 0,
+            docMetrics,
+          }
+        : null,
+      rssMb,
+      totalBenchmarkMs: Math.round((performance.now() - t0) * 100) / 100,
+    });
   });
 
   app.post('/api/batches/run-50', (req: Request, res: Response) => {
@@ -1653,6 +1771,173 @@ async function startServer() {
     res.json({ logs, experimentLogs });
   });
 
+  // Gemini AI Studio Capabilities (Multi-Turn Chat, Decisions Triage, Document Analysis)
+  app.get('/api/gemini/capabilities', (_req: Request, res: Response) => {
+    const disabledByEnv = process.env.DISABLE_EXTERNAL_AI === 'true';
+    const hasKey = Boolean(process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.startsWith('MY_'));
+    res.json({
+      geminiAvailable: hasKey && !disabledByEnv,
+      externalAiBlockedByEnv: disabledByEnv,
+      models: Array.from(ALLOWED_CHAT_MODELS),
+      rolePresets: Object.keys(CHAT_ROLE_SYSTEM_INSTRUCTIONS),
+      decisionsModel: 'gemini-decision-1',
+      docAnalysisModel: 'gemini-4-hydrogen',
+    });
+  });
+
+  app.post('/api/gemini/chat', async (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    try {
+      const {
+        messages,
+        rolePreset = 'Compliance Auditor',
+        modelId = 'gemini-4-hydrogen',
+        centreScope = 'All Centres',
+        userAuthorizedExternalAi = false,
+      } = (req.body || {}) as {
+        messages?: { role: 'user' | 'model'; text: string }[];
+        rolePreset?: string;
+        modelId?: string;
+        centreScope?: string;
+        userAuthorizedExternalAi?: boolean;
+      };
+
+      const effectiveScope = acl.isRestricted ? acl.scope : centreScope;
+      if (acl.isRestricted && centreScope !== 'All Centres' && centreScope !== acl.scope) {
+        res.status(403).json({
+          error: `Forbidden: Role "${acl.role}" scoped to "${acl.scope}" cannot query "${centreScope}".`,
+        });
+        return;
+      }
+
+      const result = await runGeminiMultiTurnChat({
+        messages: Array.isArray(messages) ? messages : [],
+        rolePreset,
+        modelId,
+        centreScope: effectiveScope,
+        userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = (err as Error).message;
+      const status = msg.includes('EXTERNAL_AI_')
+        ? 403
+        : msg.includes('VALIDATION_ERROR') || msg.includes('GEMINI_KEY_MISSING')
+          ? 400
+          : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/gemini/decide', async (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    try {
+      const {
+        formId,
+        customInput,
+        userAuthorizedExternalAi = false,
+      } = (req.body || {}) as {
+        formId?: string;
+        customInput?: string;
+        userAuthorizedExternalAi?: boolean;
+      };
+
+      if (formId) {
+        const trainee = db
+          .prepare('SELECT training_centre FROM trainees WHERE form_id = ?')
+          .get(formId) as { training_centre: string } | undefined;
+        if (!trainee) {
+          res.status(404).json({ error: `Trainee ${formId} not found.` });
+          return;
+        }
+        if (acl.isRestricted && trainee.training_centre !== acl.scope) {
+          res.status(403).json({
+            error: `Forbidden: Record ${formId} belongs to "${trainee.training_centre}", outside your "${acl.scope}" scope.`,
+          });
+          return;
+        }
+      }
+
+      const result = await runGeminiDecisionTriage({
+        formId: formId?.trim() || undefined,
+        customInput,
+        userAuthorizedExternalAi: Boolean(userAuthorizedExternalAi),
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = (err as Error).message;
+      const status = msg.includes('EXTERNAL_AI_')
+        ? 403
+        : msg.includes('GEMINI_KEY_MISSING') || msg.includes('Provide either')
+          ? 400
+          : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  const DOC_MIME_BY_EXT: Record<string, string> = {
+    '.pdf': 'application/pdf',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.csv': 'text/csv',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+  };
+
+  app.post(
+    '/api/gemini/analyze-document',
+    docAnalyzeUpload.single('file'),
+    async (req: Request, res: Response) => {
+      const file = req.file;
+      try {
+        if (!file) {
+          res.status(400).json({ error: 'No file uploaded. Attach a .pdf, .docx, .xlsx, or .pptx file.' });
+          return;
+        }
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const canonicalMime = DOC_MIME_BY_EXT[ext];
+        if (!canonicalMime) {
+          res.status(400).json({
+            error: `Unsupported file type "${ext || 'unknown'}". Allowed: .pdf, .docx, .xlsx, .pptx, .csv, .png, .jpg.`,
+          });
+          return;
+        }
+
+        const userAuthorizedExternalAi =
+          req.body?.userAuthorizedExternalAi === true ||
+          req.body?.userAuthorizedExternalAi === 'true';
+        const question =
+          typeof req.body?.question === 'string'
+            ? req.body.question
+            : 'Summarize key points and extract structured data.';
+
+        const result = await analyzeUploadedOfficeOrPdfDocument({
+          filePath: file.path,
+          originalName: path.basename(file.originalname || `upload${ext}`),
+          mimeType: canonicalMime,
+          sizeBytes: file.size,
+          question,
+          userAuthorizedExternalAi,
+        });
+        res.json(result);
+      } catch (err) {
+        const msg = (err as Error).message;
+        const status = msg.includes('EXTERNAL_AI_')
+          ? 403
+          : msg.includes('GEMINI_KEY_MISSING')
+            ? 400
+            : 502;
+        res.status(status).json({ error: msg });
+      } finally {
+        if (file?.path && fs.existsSync(file.path)) {
+          fs.unlinkSync(file.path);
+        }
+      }
+    }
+  );
+
   // Daily Digest Automation API (Centre Manager Summaries & Exception Logs)
   app.get('/api/digests', (req: Request, res: Response) => {
     const acl = getRequestAcl(req);
@@ -1926,6 +2211,8 @@ async function startServer() {
       paths: {
         '/api/health': { get: { summary: 'System health & offline mode check' } },
         '/api/batches': { get: { summary: 'List historical batches with per-doc latency breakdown' } },
+        '/api/batches/{batchId}/summary-pdf': { get: { summary: 'Download executive PDF summary of batch statistics and error logs' } },
+        '/api/bench/run': { get: { summary: 'Run server-side SQLite/throughput benchmark probe' } },
         '/api/batches/run-50': { post: { summary: 'Generate & process 50 synthetic trainee document sets with selectable OCR engine' } },
         '/api/batches/retry-failed': { post: { summary: 'Selectively retry failed/pending records with chosen OCR engine' } },
         '/api/batches/upload': { post: { summary: 'Upload custom scanned refresher packet for local OCR' } },
@@ -1941,6 +2228,10 @@ async function startServer() {
         '/api/accuracy': { get: { summary: 'Evaluate OCR extractions against isolated ground truth' } },
         '/api/rag/query': { post: { summary: 'Execute centre-scoped hybrid SQL + semantic RAG query' } },
         '/api/rag/benchmark': { post: { summary: 'Run 15 mandatory test questions against live DB' } },
+        '/api/gemini/capabilities': { get: { summary: 'List Gemini Studio models, role presets, and availability' } },
+        '/api/gemini/chat': { post: { summary: 'Multi-turn Gemini chatbot with role presets and model selection' } },
+        '/api/gemini/decide': { post: { summary: 'Calibrated Gemini Decisions API triage & severity scoring (gemini-decision-1)' } },
+        '/api/gemini/analyze-document': { post: { summary: 'Upload PDF/DOCX/XLSX/PPTX document for grounded Gemini analysis' } },
         '/api/export/excel': { get: { summary: 'Download exact 26-column Excel workbook' } },
         '/api/export/exceptions': { get: { summary: 'Download Exception Report (.xlsx)' } },
         '/api/export/docker-bundle': { get: { summary: 'Download FastAPI/Postgres/Docker offline production bundle' } },
@@ -1957,6 +2248,8 @@ async function startServer() {
       <ul>
         <li><code>POST /api/batches/run-50</code> — Run 50-form synthetic OCR + validation batch (selectable engine)</li>
         <li><code>POST /api/batches/retry-failed</code> — Selective retry of failed/pending records</li>
+        <li><code>GET /api/batches/:batchId/summary-pdf</code> — Download PDF summary of batch stats and error logs</li>
+        <li><code>GET /api/bench/run</code> — Live server latency, throughput, and RSS memory benchmark</li>
         <li><code>POST /api/ocr/switch</code> — Switch OCR engine on a trainee document (Tesseract, PaddleOCR, EasyOCR, docTR, Surya, Marker, Kraken)</li>
         <li><code>POST /api/ocr/compare</code> — Multi-engine side-by-side benchmark persisted to SQLite</li>
         <li><code>GET /api/centres/:centre/failures</code> — Centre failure root-cause drill-down</li>
@@ -1967,6 +2260,7 @@ async function startServer() {
         <li><code>GET /api/accuracy</code> — Isolated Ground-Truth CER/WER/F1 report</li>
         <li><code>POST /api/rag/query</code> — Hybrid allowlisted SQL + semantic RAG query</li>
         <li><code>POST /api/rag/benchmark</code> — Run 15 mandatory test questions</li>
+        <li><code>POST /api/gemini/chat</code>, <code>POST /api/gemini/decide</code>, <code>POST /api/gemini/analyze-document</code> — Opt-in Gemini AI Studio endpoints</li>
         <li><code>GET /api/export/excel</code> — Download exact 26-column Excel workbook</li>
         <li><code>GET /api/export/exceptions</code> — Download Exception Report</li>
         <li><code>GET /api/export/docker-bundle</code> — Download FastAPI + PostgreSQL + Docker offline bundle</li>

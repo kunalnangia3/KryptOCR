@@ -9,6 +9,10 @@ import {
   BarChart2,
   RotateCcw,
   ArrowUpRight,
+  FileText,
+  XCircle,
+  Gauge,
+  Play,
 } from 'lucide-react';
 import { BatchJobHistoryItem, UserRole } from '../types/platform';
 import { fetchJson } from '../utils/api';
@@ -19,7 +23,55 @@ interface Props {
   onOpenOperations?: () => void;
 }
 
+interface LiveBenchReport {
+  measuredAt: string;
+  traineesLoaded: number;
+  batchesRecorded: number;
+  sqlitePragmas: { journalMode: string; synchronous: string; tempStore: string };
+  dbProbeLatency: { samples: number; p50Ms: number; p95Ms: number };
+  accuracyEvalMs: number;
+  fieldExactMatchPct: number;
+  latestBatch: {
+    batchId: string;
+    ocrEngine: string;
+    status: string;
+    totalForms: number;
+    processedForms: number;
+    totalDurationMs: number;
+    avgDurationPerFormMs: number;
+    docsPerSec: number;
+  } | null;
+  rssMb: number;
+  totalBenchmarkMs: number;
+}
+
 const DOC_TYPES = ['Refresher Form', 'Aadhaar Card', 'Driving Licence'] as const;
+
+function getBatchStatusVisual(rawStatus: string) {
+  const s = (rawStatus || '').toLowerCase();
+  if (s === 'completed' || s === 'success') {
+    return {
+      label: rawStatus,
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />,
+      isRunning: false,
+    };
+  }
+  if (s === 'failed' || s === 'error') {
+    return {
+      label: rawStatus,
+      badgeClass: 'bg-red-50 text-red-700 border-red-200',
+      icon: <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />,
+      isRunning: false,
+    };
+  }
+  return {
+    label: rawStatus || 'pending',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
+    icon: <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />,
+    isRunning: s === 'processing' || s === 'generating' || s === 'pending' || s === 'queued',
+  };
+}
 
 export const BatchHistoryView: React.FC<Props> = ({
   userRole = 'Central Administrator',
@@ -31,6 +83,20 @@ export const BatchHistoryView: React.FC<Props> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [chartMode, setChartMode] = useState<'avg_doc_ms' | 'total_batch_sec'>('avg_doc_ms');
   const [inspectedBatchId, setInspectedBatchId] = useState<string | null>(null);
+  const [benchReport, setBenchReport] = useState<LiveBenchReport | null>(null);
+  const [runningBench, setRunningBench] = useState(false);
+
+  async function handleRunBenchmark() {
+    setRunningBench(true);
+    try {
+      const data = await fetchJson<LiveBenchReport>('/api/bench/run');
+      setBenchReport(data);
+    } catch (err) {
+      setNotice((err as Error).message);
+    } finally {
+      setRunningBench(false);
+    }
+  }
 
   async function loadBatches() {
     setLoading(true);
@@ -381,14 +447,89 @@ export const BatchHistoryView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Runtime Instrumentation & Performance Benchmark Card (Item 1) */}
+      <div className="bg-white border border-slate-200 p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-slate-700" />
+              Runtime Instrumentation &amp; Throughput Benchmark
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Measures SQLite WAL query p50/p95 latencies, Ground-Truth evaluation speed, latest batch throughput, and Node RSS footprint. Also runnable via <code className="font-mono bg-slate-100 px-1">npm run bench</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRunBenchmark}
+            disabled={runningBench}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap cursor-pointer shrink-0"
+          >
+            <Play className="w-3.5 h-3.5" />
+            {runningBench ? 'Running Benchmark...' : 'Run Benchmark'}
+          </button>
+        </div>
+
+        {benchReport && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">SQLite p50 / p95</div>
+              <div className="text-sm font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                {benchReport.dbProbeLatency.p50Ms} / {benchReport.dbProbeLatency.p95Ms} ms
+              </div>
+            </div>
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">Latest Throughput</div>
+              <div className="text-sm font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                {benchReport.latestBatch ? `${benchReport.latestBatch.docsPerSec} docs/s` : '—'}
+              </div>
+            </div>
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">Avg Form Time</div>
+              <div className="text-sm font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                {benchReport.latestBatch ? `${Math.round(benchReport.latestBatch.avgDurationPerFormMs)} ms` : '—'}
+              </div>
+            </div>
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">Accuracy Eval</div>
+              <div className="text-sm font-mono font-bold text-emerald-700 mt-0.5 tabular-nums">
+                {benchReport.fieldExactMatchPct}% ({benchReport.accuracyEvalMs} ms)
+              </div>
+            </div>
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">Process RSS</div>
+              <div className="text-sm font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                {benchReport.rssMb} MB
+              </div>
+            </div>
+            <div className="border border-slate-200 bg-slate-50 p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">DB Mode</div>
+              <div className="text-sm font-mono font-bold text-slate-900 mt-0.5">
+                {benchReport.sqlitePragmas.journalMode} / {benchReport.sqlitePragmas.synchronous}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Historical Batches Table */}
       <div className="bg-white border border-slate-200 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
             <History className="w-4 h-4 text-slate-600" />
             Recorded Batch Executions ({batches.length})
           </h2>
-          <span className="text-xs text-slate-500 font-mono">SQLite WAL Persistent Log</span>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1 text-emerald-700">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Completed
+            </span>
+            <span className="inline-flex items-center gap-1 text-amber-700">
+              <Clock className="w-3.5 h-3.5 text-amber-500" /> Pending / Running
+            </span>
+            <span className="inline-flex items-center gap-1 text-red-700">
+              <XCircle className="w-3.5 h-3.5 text-red-600" /> Failed
+            </span>
+          </div>
         </div>
 
         {batches.length === 0 ? (
@@ -423,8 +564,8 @@ export const BatchHistoryView: React.FC<Props> = ({
                     b.total_forms > 0
                       ? Math.round((b.processed_forms / b.total_forms) * 1000) / 10
                       : 0;
-                  const isCompleted = b.status === 'completed';
-                  const isRunning = b.status === 'processing' || b.status === 'generating';
+                  const statusVisual = getBatchStatusVisual(b.status);
+                  const isRunning = statusVisual.isRunning;
                   const isSelected = inspectedBatch?.batch_id === b.batch_id;
 
                   return (
@@ -444,22 +585,10 @@ export const BatchHistoryView: React.FC<Props> = ({
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium border ${
-                            isCompleted
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : isRunning
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-red-50 text-red-700 border-red-200'
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold border ${statusVisual.badgeClass}`}
                         >
-                          {isCompleted ? (
-                            <CheckCircle2 className="w-3 h-3" />
-                          ) : isRunning ? (
-                            <Clock className="w-3 h-3" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3" />
-                          )}
-                          {b.status}
+                          {statusVisual.icon}
+                          <span className="capitalize">{statusVisual.label}</span>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
@@ -507,7 +636,7 @@ export const BatchHistoryView: React.FC<Props> = ({
                         {new Date(b.started_at).toLocaleString()}
                       </td>
                       <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center justify-end gap-2">
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
                           {onRetryBatch && (
                             <button
                               onClick={() => onRetryBatch(b.batch_id)}
@@ -519,6 +648,15 @@ export const BatchHistoryView: React.FC<Props> = ({
                               Retry Failed
                             </button>
                           )}
+                          <a
+                            href={`/api/batches/${encodeURIComponent(b.batch_id)}/summary-pdf`}
+                            download={`KryptOCR_Batch_Summary_${b.batch_id}.pdf`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 bg-white text-slate-800 text-[11px] font-medium hover:bg-slate-100 transition-colors whitespace-nowrap"
+                            title="Generate executive PDF summary of batch statistics and error logs"
+                          >
+                            <FileText className="w-3 h-3 text-red-600" />
+                            Download PDF Summary
+                          </a>
                           <a
                             href={`/api/batches/${encodeURIComponent(b.batch_id)}/export`}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 transition-colors whitespace-nowrap"

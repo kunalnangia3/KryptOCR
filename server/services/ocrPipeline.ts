@@ -1,7 +1,26 @@
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import sharp from 'sharp';
 import { createWorker, Worker } from 'tesseract.js';
+
+const nodeRequire = createRequire(import.meta.url);
+
+function resolveLangPath(): string | undefined {
+  try {
+    const pkgJson = nodeRequire.resolve('@tesseract.js-data/eng/package.json');
+    return path.join(path.dirname(pkgJson), '4.0.0_best_int');
+  } catch {
+    const fallback = path.resolve(
+      process.cwd(),
+      'node_modules',
+      '@tesseract.js-data',
+      'eng',
+      '4.0.0_best_int'
+    );
+    return fs.existsSync(fallback) ? fallback : undefined;
+  }
+}
 
 const TESSDATA_DIR = path.resolve(process.cwd(), 'data', 'tessdata');
 const PREPROC_DIR = path.resolve(process.cwd(), 'data', 'preprocessed');
@@ -13,14 +32,27 @@ export async function getOcrWorkerPool(size = 4): Promise<Worker[]> {
   fs.mkdirSync(TESSDATA_DIR, { recursive: true });
   fs.mkdirSync(PREPROC_DIR, { recursive: true });
   const needed = size - workerPool.length;
-  const created = await Promise.all(
+  const langPath = resolveLangPath();
+  const results = await Promise.allSettled(
     Array.from({ length: needed }, () =>
       createWorker('eng', 1, {
+        ...(langPath ? { langPath, gzip: true } : {}),
         cachePath: TESSDATA_DIR,
         logger: () => {},
+        errorHandler: (err: unknown) => console.error('[tesseract] worker error:', err),
       })
     )
   );
+  const created = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) {
+    await Promise.allSettled(created.map((w) => w.terminate()));
+    throw new Error(
+      `Tesseract worker initialisation failed: ${
+        failed.reason instanceof Error ? failed.reason.message : String(failed.reason)
+      }`
+    );
+  }
   workerPool = [...workerPool, ...created];
   return workerPool;
 }

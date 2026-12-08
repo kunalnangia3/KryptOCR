@@ -395,6 +395,7 @@ export default function App() {
               userRole={userRole}
               geminiAvailable={geminiAvailable}
               mandatoryQuestions={mandatoryQuestions}
+              trainees={trainees}
               onOpenReview={handleOpenReview}
               onOpenTab={setActiveTab}
             />
