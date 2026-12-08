@@ -7,13 +7,7 @@ const DB_PATH = path.join(DATA_DIR, 'dbskills.db');
 
 let dbInstance: Database.Database | null = null;
 
-export function getDb(): Database.Database {
-  if (dbInstance) return dbInstance;
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.mkdirSync(path.join(DATA_DIR, 'documents'), { recursive: true });
-  fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
-  fs.mkdirSync(path.join(DATA_DIR, 'tessdata'), { recursive: true });
-
+function openAndInitDb(): Database.Database {
   const db = new Database(DB_PATH);
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
@@ -22,8 +16,40 @@ export function getDb(): Database.Database {
   db.pragma('foreign_keys = ON');
   initSchema(db);
   seedKnowledgeBase(db);
-  dbInstance = db;
   return db;
+}
+
+export function getDb(): Database.Database {
+  if (dbInstance) return dbInstance;
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, 'documents'), { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, 'tessdata'), { recursive: true });
+
+  try {
+    dbInstance = openAndInitDb();
+    return dbInstance;
+  } catch (err) {
+    const errMsg = (err as Error).message || '';
+    if (errMsg.includes('malformed') || errMsg.includes('corrupt') || errMsg.includes('file is not a database')) {
+      console.warn('Malformed SQLite DB detected, performing auto-recovery:', errMsg);
+      try {
+        if (dbInstance) {
+          try { (dbInstance as Database.Database).close(); } catch {}
+          dbInstance = null;
+        }
+        for (const suffix of ['', '-wal', '-shm']) {
+          const p = `${DB_PATH}${suffix}`;
+          if (fs.existsSync(p)) fs.unlinkSync(p);
+        }
+      } catch (cleanErr) {
+        console.error('Error removing corrupted database files:', cleanErr);
+      }
+      dbInstance = openAndInitDb();
+      return dbInstance;
+    }
+    throw err;
+  }
 }
 
 function initSchema(db: Database.Database) {
