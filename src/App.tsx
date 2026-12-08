@@ -10,6 +10,7 @@ import {
   Mail,
   Menu,
   MessageSquare,
+  Settings,
   X,
 } from 'lucide-react';
 import { AccuracyLabView } from './components/AccuracyLabView';
@@ -21,6 +22,7 @@ import { DailyDigestView } from './components/DailyDigestView';
 import { ExcelExceptionsView } from './components/ExcelExceptionsView';
 import { HumanReviewView } from './components/HumanReviewView';
 import { RagChatView } from './components/RagChatView';
+import { SettingsView } from './components/SettingsView';
 import {
   BatchProgress,
   MastersMetadata,
@@ -225,6 +227,7 @@ export default function App() {
     { id: 'digest', label: 'Daily Digest Alerts', icon: <Mail className="w-4 h-4" /> },
     { id: 'audit', label: 'Audit Trail & Compliance', icon: <Layers className="w-4 h-4" /> },
     { id: 'deliverables', label: 'Architecture & Deliverables', icon: <Layers className="w-4 h-4" /> },
+    { id: 'settings', label: 'Settings & Config', icon: <Settings className="w-4 h-4" /> },
   ];
 
   const activeLabel = navItems.find((n) => n.id === activeTab)?.label || 'Batch Operations';
@@ -465,6 +468,9 @@ export default function App() {
           )}
           {activeTab === 'deliverables' && (
             <ArchitectureDeliverablesView onOpenTab={setActiveTab} />
+          )}
+          {activeTab === 'settings' && (
+            <SettingsView userRole={userRole} centreScope={centreScope} />
           )}
         </main>
       </div>

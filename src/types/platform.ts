@@ -7,7 +7,8 @@ export type NavTab =
   | 'rag'
   | 'digest'
   | 'audit'
-  | 'deliverables';
+  | 'deliverables'
+  | 'settings';
 
 export interface BatchDocMetric {
   batch_id: string;

@@ -112,6 +112,27 @@ export const BatchHistoryView: React.FC<Props> = ({
   const [runningBench, setRunningBench] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('started_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [bulkRetrying, setBulkRetrying] = useState(false);
+
+  async function handleBulkRetry() {
+    if (selectedBatchIds.length === 0 || isAuditor) return;
+    setBulkRetrying(true);
+    try {
+      await fetchJson('/api/batches/retry-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchIds: selectedBatchIds, ocrEngine: 'tesseract_local' }),
+      });
+      setNotice(`Successfully triggered bulk retry for ${selectedBatchIds.length} batch(es).`);
+      setSelectedBatchIds([]);
+      loadBatches();
+    } catch (err) {
+      setNotice(`Bulk retry error: ${(err as Error).message}`);
+    } finally {
+      setBulkRetrying(false);
+    }
+  }
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -679,6 +700,50 @@ export const BatchHistoryView: React.FC<Props> = ({
           </div>
         </div>
 
+        {batches.length > 0 && (
+          <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={
+                    batches.filter((b) => (b.failed_jobs || 0) > 0 || b.status.toLowerCase() === 'failed').length > 0 &&
+                    selectedBatchIds.length === batches.filter((b) => (b.failed_jobs || 0) > 0 || b.status.toLowerCase() === 'failed').length
+                  }
+                  onChange={() => {
+                    const failedIds = batches
+                      .filter((b) => (b.failed_jobs || 0) > 0 || b.status.toLowerCase() === 'failed')
+                      .map((b) => b.batch_id);
+                    if (selectedBatchIds.length === failedIds.length) {
+                      setSelectedBatchIds([]);
+                    } else {
+                      setSelectedBatchIds(failedIds);
+                    }
+                  }}
+                />
+                <span>Select All Failed Batches</span>
+              </label>
+              {selectedBatchIds.length > 0 && (
+                <span className="font-mono text-slate-600 bg-white px-2 py-0.5 border border-slate-300">
+                  {selectedBatchIds.length} selected
+                </span>
+              )}
+            </div>
+
+            {selectedBatchIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleBulkRetry}
+                disabled={bulkRetrying || isAuditor}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-red-700 text-white font-medium hover:bg-red-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {bulkRetrying ? 'Retrying Selected...' : `Retry Selected (${selectedBatchIds.length})`}
+              </button>
+            )}
+          </div>
+        )}
+
         {batches.length === 0 ? (
           <div className="p-12 text-center text-sm text-slate-500 space-y-3">
             <p>No batch runs recorded yet. Start a 50-Form batch in Batch Operations.</p>
@@ -696,6 +761,7 @@ export const BatchHistoryView: React.FC<Props> = ({
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
+                  <th className="py-3 px-3 w-10 text-center">Select</th>
                   <th className="py-3 px-4">
                     <button
                       type="button"
@@ -771,6 +837,19 @@ export const BatchHistoryView: React.FC<Props> = ({
                         isSelected ? 'bg-slate-50' : 'hover:bg-slate-50'
                       }`}
                     >
+                      <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedBatchIds.includes(b.batch_id)}
+                          onChange={() =>
+                            setSelectedBatchIds((prev) =>
+                              prev.includes(b.batch_id)
+                                ? prev.filter((id) => id !== b.batch_id)
+                                : [...prev, b.batch_id]
+                            )
+                          }
+                        />
+                      </td>
                       <td className="py-3 px-4">
                         <div className="font-mono font-semibold text-slate-900">{b.batch_id}</div>
                         <div className="text-[11px] text-slate-500 font-mono mt-0.5">

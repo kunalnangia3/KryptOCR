@@ -712,6 +712,53 @@ async function startServer() {
     }
   });
 
+  app.post('/api/batches/retry-bulk', (req: Request, res: Response) => {
+    const acl = getRequestAcl(req);
+    if (acl.role === 'Auditor') {
+      res.status(403).json({ error: 'Forbidden: Auditor role cannot trigger bulk retries.' });
+      return;
+    }
+    try {
+      const batchIds = req.body?.batchIds;
+      if (!Array.isArray(batchIds) || batchIds.length === 0) {
+        res.status(400).json({ error: 'batchIds array is required.' });
+        return;
+      }
+      const ocrEngine = resolveOcrEngine(req.body?.ocrEngine, 'tesseract_local');
+
+      if (!isBatchRunning()) {
+        (async () => {
+          for (const bid of batchIds) {
+            const cleanBid = String(bid || '').trim();
+            if (!cleanBid) continue;
+            try {
+              await retryFailedBatchForms({
+                parentBatchId: cleanBid,
+                includePending: false,
+                centreScope: acl.isRestricted ? acl.scope : 'All Centres',
+                ocrEngine,
+              });
+            } catch (e) {
+              console.error(`Bulk retry error for batch ${cleanBid}:`, e);
+            }
+          }
+        })().catch((err) => {
+          console.error('Background bulk retry execution error:', err);
+        });
+      }
+
+      setTimeout(() => {
+        res.status(202).json({
+          status: 'queued',
+          message: `Queued bulk retry for ${batchIds.length} batch(es) using OCR engine ${ocrEngine}.`,
+          progress: getLiveBatchProgress(),
+        });
+      }, 25);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   // Training Centre Failure Root-Cause Drill-Down API
   app.get('/api/centres/:centre/failures', (req: Request, res: Response) => {
     const acl = getRequestAcl(req);
@@ -2379,6 +2426,18 @@ async function startServer() {
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="KryptOCR_CSO_Approach_Note.md"');
     res.send(md);
+  });
+
+  app.get('/api/export/brd-prd', (_req: Request, res: Response) => {
+    try {
+      const brdPath = path.resolve(process.cwd(), 'BRD_PRD.md');
+      const md = fs.existsSync(brdPath) ? fs.readFileSync(brdPath, 'utf8') : '# BRD & PRD Not Found';
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="KryptOCR_BRD_PRD.md"');
+      res.send(md);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   app.get('/api/export/offline-test', (_req: Request, res: Response) => {
