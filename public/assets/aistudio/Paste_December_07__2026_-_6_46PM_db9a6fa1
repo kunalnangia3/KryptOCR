@@ -1,0 +1,1306 @@
+Build the software -  
+## 1. BUSINESS PROBLEM AND OBJECTIVE
+
+DB Skills trains commercial vehicle drivers across multiple training centres in India.
+
+Every trainee attending a refresher course submits:
+- A handwritten or printed refresher training form.
+- Aadhaar card (synthetic sample only).
+- Driving licence (synthetic sample only).
+- Other optional supporting information.
+
+Currently, employees manually enter this information into Excel.
+
+Build a full-stack Intelligent Document Processing (IDP) platform that:
+
+1. Reads scanned trainee forms.
+2. Extracts all required fields.
+3. Reads supporting documents.
+4. Cross-verifies information across documents.
+5. Identifies missing, inconsistent, unreadable or invalid information.
+6. Calculates confidence scores.
+7. Routes uncertain information to a human verification queue.
+8. Generates a structured Excel workbook.
+9. Generates an exception report.
+10. Makes the captured information searchable through a private AI assistant.
+
+**Critical principle: Never invent, infer or silently correct personal information. Uncertain information must be flagged for human review.**
+
+Use only fabricated synthetic data throughout this exercise. Never use real Aadhaar, ABHA or driving licence details.
+
+## 2. VOLUME AND PERFORMANCE REQUIREMENTS
+
+Design for:
+
+| Metric | Requirement |
+|---|---:|
+| Sample forms to generate | 50 |
+| Normal daily trainees per centre | 30 |
+| Test-day forms per centre | 50 |
+| Number of centres | 10 |
+| Peak daily volume | 500 forms |
+| Normal weekly volume across centres | 1,500 |
+| Working days | Monday–Friday |
+| Peak processing rate over 8 hours | Approximately 63 forms/hour |
+
+The prototype must actually process a batch of 50 synthetic trainee records.
+
+Demonstrate how the same architecture scales to 500 forms per day.
+
+Include:
+- Batch processing.
+- Concurrent processing.
+- Queue management.
+- Retry handling.
+- Idempotency.
+- Duplicate detection.
+- Processing status.
+- Performance measurement.
+- Processing time per form.
+- Total batch processing time.
+
+Do not claim benchmark results that have not been measured.
+
+## 3. EXACT EXCEL OUTPUT: 26 COLUMNS
+
+Generate an Excel workbook with exactly these 26 columns, in this precise order:
+
+1. Sr No
+2. Location
+3. NAME
+4. Aadhaar no
+5. Date of Birth
+6. Gender
+7. Religion
+8. Vulnerability
+9. Annual Income
+10. Educational Qualification
+11. Contact no of Trainee
+12. Assessment Date
+13. DL No
+14. DL Type
+15. LICENSE EXPIRY DATE
+16. No. Of Dependent Family Members
+17. Owner / Driver
+18. ABHA no
+19. Job Role
+20. Job code
+21. Email Address of Trainee
+22. You Tube
+23. Facebook
+24. Instagram
+25. eKYC Status
+26. eKYC Remarks
+
+No additional columns should appear in the primary output sheet.
+
+You may create separate technical sheets for audit information, confidence scores and processing metadata.
+
+### Validation rules
+
+**1. Sr No**
+- Generate sequentially.
+- One unique number per form.
+
+**2. Location**
+- Create 50 randomly selected Indian training-centre locations.
+- Use consistent spelling.
+- Use a predefined synthetic location master.
+
+**3. NAME**
+- Compare the name on the trainee form, Aadhaar and driving licence.
+- Detect spelling differences, missing names and OCR uncertainty.
+- Do not automatically accept approximate name matches without a verification policy.
+
+**4. Aadhaar no**
+- Exactly 12 digits.
+- Validate the Verhoeff checksum on synthetic test fixtures.
+- Store securely and display only the last four digits.
+- Mask all logs, UI displays, Excel outputs and exception reports.
+- Do not claim identity verification or UIDAI authentication based on OCR or checksum validation alone.
+
+**5. Date of Birth**
+- Validate date format.
+- Cross-check across available documents.
+- Check age eligibility against the applicable licence class.
+- Flag inconsistencies.
+
+**6. Gender**
+Allowed values:
+- Male
+- Female
+- Other
+- Not specified
+
+**7. Religion**
+Define a configurable allowed-value master.
+Use synthetic data only.
+Avoid collecting or retaining this field in a real deployment unless a documented lawful purpose and necessity exist.
+
+**8. Vulnerability**
+Define a configurable category master, for example:
+- None declared
+- Economically vulnerable
+- Person with disability
+- Other
+- Not specified
+
+Use synthetic values and flag ambiguous responses.
+
+**9. Annual Income**
+- Numeric INR.
+- Plausible configurable range.
+- Detect negative values, impossible values and ambiguous OCR.
+
+**10. Educational Qualification**
+Define allowed values:
+- Below 10th
+- 10th Pass
+- 12th Pass
+- ITI
+- Diploma
+- Graduate
+- Postgraduate
+- Other
+- Not specified
+
+**11. Contact no of Trainee**
+- Exactly 10 digits.
+- First digit between 6 and 9.
+
+**12. Assessment Date**
+- Valid date.
+- Must not be in the future.
+- Must fall within the applicable training week.
+
+**13. DL No**
+- Validate against a configurable Indian driving licence format.
+- Account for legitimate state/RTO/year/serial-number variations.
+- Do not reject valid formats merely because spacing or separators differ.
+
+**14. DL Type**
+Create a configurable reference master of recognised Indian licence classes, including applicable classes such as LMV, MCWG, HMV, HGMV, HPMV and transport categories.
+Validate against the appropriate class reference data.
+
+**15. LICENSE EXPIRY DATE**
+- Must be later than the assessment date.
+- Flag expired licences.
+- Flag licences expiring within 90 days.
+- Calculate days remaining.
+
+**16. No. Of Dependent Family Members**
+- Whole number.
+- Configurable plausible range.
+- Flag invalid or unreadable values.
+
+**17. Owner / Driver**
+Allowed values:
+- Owner
+- Driver
+
+**18. ABHA no**
+- Optional.
+- Exactly 14 digits if present.
+- Validate format only, not actual ABHA identity or health-record authenticity.
+
+**19. Job Role**
+Always enter NA.
+
+**20. Job code**
+Always enter NA.
+
+**21. Email Address of Trainee**
+- Optional.
+- Validate email format if present.
+
+**22. You Tube**
+- Optional.
+- Handle or URL.
+
+**23. Facebook**
+- Optional.
+- Handle or URL.
+
+**24. Instagram**
+- Optional.
+- Handle or URL.
+
+**25. eKYC Status**
+
+Allowed values:
+- Verified
+- Pending review
+- Failed
+
+**26. eKYC Remarks**
+
+Provide plain-language explanations of all exceptions and validation failures.
+
+Important: In this prototype, Verified means the configured document consistency and format checks passed. It does not mean an official Aadhaar, ABHA or government database authentication has occurred.
+
+## 4. SYNTHETIC DOCUMENT GENERATION
+
+Generate 50 completely fabricated trainee records.
+
+Each record should have:
+- A synthetic refresher form.
+- A synthetic Aadhaar-style document.
+- A synthetic driving licence-style document.
+- Optional ABHA information.
+- All required data heads.
+
+Generate realistic visual variation.
+
+Include:
+- Printed forms.
+- Handwritten fields.
+- Poor-quality scans.
+- Rotated pages.
+- Blurred documents.
+- Low-resolution images.
+- Stamps and overlapping text.
+- Different handwriting styles.
+- Missing fields.
+- Cross-document inconsistencies.
+- Duplicate records.
+- Incorrect date formats.
+- Illegible characters.
+- Missing supporting documents.
+
+Ensure the sample dataset includes both successful and unsuccessful verification cases.
+
+Create a ground-truth dataset for all 50 forms. This is essential to calculate actual OCR and extraction accuracy.
+
+Do not use the same synthetic data in every test case.
+
+## 5. DOCUMENT INTELLIGENCE AND OCR ENGINE
+
+Evaluate and compare:
+
+- PaddleOCR.
+- Tesseract.
+- Docling.
+- OpenCV preprocessing.
+- EasyOCR.
+- Layout-aware extraction models.
+- Local vision-language models where useful.
+
+Consider Claude, Gemini and other commercial document APIs only for controlled experimentation on fabricated data.
+
+Production architecture must not depend on external AI APIs.
+
+The final platform must support local/offline OCR and extraction.
+
+Implement:
+- PDF parsing.
+- Image preprocessing.
+- Deskewing.
+- Rotation correction.
+- Noise removal.
+- Contrast enhancement.
+- Document classification.
+- Field detection.
+- Table extraction.
+- Handwriting handling.
+- Field-level confidence.
+- Document-level confidence.
+- Source-page references.
+- Original document references.
+
+For handwriting, use an appropriate handwriting-capable engine or model where practical. Do not assume conventional OCR can reliably read every handwritten entry.
+
+### Model selection
+
+Compare solutions based on:
+- Accuracy.
+- Processing speed.
+- CPU/GPU requirements.
+- Memory requirements.
+- Offline support.
+- Licensing.
+- Ease of integration.
+- Cost per document.
+- Indian-language support.
+
+Choose the most cost-effective architecture that meets the accuracy and privacy requirements.
+
+Provide a comparison table explaining why the selected OCR stack is preferable to alternatives.
+
+## 6. CROSS-DOCUMENT VERIFICATION ENGINE
+
+Implement deterministic validation rules.
+
+Examples:
+
+- Form name versus Aadhaar name.
+- Form name versus driving licence name.
+- DOB across all documents.
+- Aadhaar checksum and format.
+- DL number format.
+- Licence type.
+- Licence expiry.
+- Assessment date.
+- Mobile number.
+- Duplicate Aadhaar test identifier.
+- Duplicate DL number.
+- Missing supporting documents.
+- Inconsistent fields.
+
+Implement field-level confidence scoring.
+
+Suggested initial routing:
+- High confidence: 95% or above, with all deterministic checks passing.
+- Medium confidence: 80–94.99%, requiring review.
+- Low confidence: below 80%, requiring review.
+
+These are initial configurable thresholds, not claims of measured accuracy.
+
+Critical document inconsistencies must trigger review regardless of OCR confidence.
+
+A high OCR confidence must never override a failed validation rule.
+
+## 7. HUMAN-IN-THE-LOOP REVIEW INTERFACE
+
+Build a functional review dashboard.
+
+The reviewer should see:
+- Original document preview.
+- Extracted field.
+- OCR confidence.
+- Validation result.
+- Cross-document comparison.
+- Suggested reason for exception.
+- Editable extracted value.
+- Approve, reject and request reprocessing actions.
+
+When the reviewer corrects a field:
+- Preserve the original OCR result.
+- Record the corrected value.
+- Record reviewer ID.
+- Record timestamp.
+- Record reason for correction.
+- Re-run dependent validation rules.
+- Regenerate the Excel output.
+
+No correction should silently overwrite the original extraction history.
+
+## 8. EXCEPTION REPORT
+
+Generate a downloadable exception report containing:
+
+- Sr No.
+- Synthetic form ID.
+- Training centre.
+- Field name.
+- Extracted value, appropriately masked.
+- Validation rule.
+- Confidence score.
+- Exception category.
+- Reason for flagging.
+- Review status.
+- Final reviewer decision.
+
+Include:
+- Missing fields.
+- Unreadable fields.
+- Name mismatches.
+- Invalid formats.
+- Expired licences.
+- Licences expiring within 90 days.
+- Duplicate records.
+- Missing supporting documents.
+- Low-confidence extraction.
+- Conflicting dates.
+- Other validation failures.
+
+Provide a summary of:
+- Total records.
+- Verified records.
+- Pending review.
+- Failed records.
+- Total exceptions.
+- Most common exception categories.
+
+## 9. RAG AND NATURAL-LANGUAGE QUESTION ANSWERING
+
+This is a particularly important evaluation category, worth 20 points.
+
+Build a functional question-answering interface over the 50 synthetic records.
+
+The system must support questions such as:
+
+1. How many trainees are registered at a particular training centre?
+2. How many trainees have licences expiring in the next 90 days?
+3. Which trainees have expired licences?
+4. Which forms failed eKYC and why?
+5. How many forms are pending review?
+6. Which training centres have the most incomplete records?
+7. How many trainees have completed verification?
+8. What is the average annual income by training centre?
+9. Which records have missing driving licence documents?
+10. Find trainees with inconsistent dates of birth.
+11. Compare two training centres.
+12. Summarise all document exceptions.
+
+Use a hybrid approach:
+
+- PostgreSQL for structured records.
+- SQL for counts, filters, aggregations and exact comparisons.
+- Qdrant or pgvector for semantic document retrieval.
+- Local embedding model such as BGE or multilingual E5.
+- Local LLM for natural-language understanding and response generation.
+
+Do not let an LLM independently calculate critical counts.
+
+Use a controlled query-planning layer that translates natural-language questions into validated SQL or predefined query functions.
+
+Implement:
+- SQL allowlisting or query validation.
+- Parameterised queries.
+- Department and training-centre access permissions.
+- Source references.
+- Audit logs.
+- Hallucination prevention.
+
+Every answer must identify the records or sources supporting it.
+
+Provide at least 10 working test questions and their verified expected results.
+
+## 10. COMPLETE FULL-STACK ARCHITECTURE
+
+Implement:
+
+### Frontend
+- React + TypeScript.
+- Tailwind CSS.
+- Modern professional dashboard.
+- Document upload.
+- Batch processing dashboard.
+- OCR extraction preview.
+- Human verification queue.
+- Excel download.
+- Exception report download.
+- RAG chat.
+- Audit dashboard.
+
+### Backend
+- Python.
+- FastAPI.
+- Pydantic.
+- SQLAlchemy.
+- PostgreSQL.
+- Redis.
+- Celery or equivalent background processing.
+
+### Storage
+- MinIO or private NAS.
+- Encrypted document storage.
+- Configurable retention.
+- Separate document and structured-data access permissions.
+
+### AI
+- Ollama for local model development and smaller deployments.
+- vLLM for production GPU inference where justified.
+- Open-weight Qwen, Llama or Mistral models based on benchmark results.
+- Local embedding model.
+- PaddleOCR and supporting document-processing tools.
+
+### Deployment
+- Docker Compose for the prototype.
+- Docker-based deployment for production.
+- Offline installation bundle.
+- Versioned model and application releases.
+
+Provide API documentation through Swagger/OpenAPI.
+
+## 11. SECURITY, PRIVACY AND COMPLIANCE
+
+Build privacy into the architecture.
+
+Requirements:
+- No external AI API calls in production.
+- No external document transmission.
+- Network egress restrictions.
+- Encrypted storage.
+- Encrypted internal communication.
+- Role-based access control.
+- Masked Aadhaar display.
+- Restricted access to sensitive fields.
+- Audit logs.
+- Retention and deletion policies.
+- Secure backup.
+- Controlled offline updates.
+
+Address:
+- Aadhaar Act and applicable UIDAI requirements.
+- Digital Personal Data Protection Act, 2023 and applicable Rules.
+- CERT-In Directions.
+- ISO/IEC 27001:2022.
+- Relevant MeitY requirements.
+
+Do not claim certification or legal compliance merely because security features exist. Produce a compliance mapping and identify the evidence and independent assessments still required.
+
+## 12. REQUIRED DELIVERABLES
+
+Produce every item below.
+
+**A. Workflow diagram**
+One-page visual workflow from trainee submission to verified Excel output.
+
+Include:
+- Training centre activities.
+- Central processing.
+- OCR.
+- Validation.
+- Human review.
+- Storage.
+- Excel generation.
+- Security controls.
+- Scaling from 50 to 500 forms.
+
+**B. Functional prototype**
+Complete runnable frontend and backend.
+
+**C. Output Excel**
+50 synthetic trainee records with exactly the specified 26 columns.
+
+**D. Exception report**
+Every exception, including field-level reasons.
+
+**E. Approach note**
+Maximum two pages.
+
+Cover:
+- Architecture.
+- OCR selection.
+- Accuracy measured.
+- Processing time.
+- Scaling to 500 forms.
+- Privacy and security.
+- Regulatory considerations.
+- Offline deployment.
+- Pilot scope.
+- Cost per form.
+
+**F. Demo**
+A recording of 2–5 minutes or a complete live demonstration script.
+
+Show:
+1. Uploading a batch.
+2. OCR extraction.
+3. Cross-document validation.
+4. Exception identification.
+5. Human correction.
+6. Excel generation.
+7. Exception report.
+8. RAG question answering.
+
+**G. Technical documentation**
+Include:
+- Architecture diagram.
+- Database schema.
+- API documentation.
+- Installation guide.
+- Docker configuration.
+- Environment variable template.
+- Test results.
+- Known limitations.
+
+## 13. EVALUATION FRAMEWORK: OPTIMISE FOR ALL 100 POINTS
+
+Design the solution to demonstrate the following:
+
+| Evaluation metric | Points |
+|---|---:|
+| OCR accuracy | 10 |
+| Data extraction and structured output | 12 |
+| RAG and question answering | 20 |
+| Backend and architecture | 10 |
+| Offline deployment and security | 10 |
+| DevOps and IT operations | 10 |
+| Product management | 10 |
+| Government and regulatory readiness | 10 |
+| Code quality and documentation | 8 |
+| Total | 100 |
+
+Create a traceability matrix linking each requirement to:
+- Implemented feature.
+- API or module.
+- Test case.
+- Evidence.
+- Status.
+
+Prioritise RAG because it has the highest individual score.
+
+## 14. PRODUCT DELIVERY AND BUILD ORDER
+
+Do not attempt to build everything simultaneously.
+
+Use this order:
+
+Phase 1:
+- Generate 50 synthetic records and document fixtures.
+- Establish ground truth.
+- Build OCR and preprocessing.
+- Implement structured extraction.
+- Build deterministic validation.
+- Generate the Excel output.
+
+Phase 2:
+- Implement exception reporting.
+- Implement human review.
+- Implement PostgreSQL storage.
+- Implement the complete FastAPI backend.
+
+Phase 3:
+- Implement the RAG and SQL question-answering layer.
+- Build at least 10 test questions.
+- Validate answers against ground truth.
+
+Phase 4:
+- Build the React dashboard.
+- Integrate document upload and processing.
+- Implement Excel and report downloads.
+
+Phase 5:
+- Implement Docker deployment.
+- Run performance tests.
+- Measure accuracy and cost.
+- Prepare the workflow, two-page approach note and demo.
+
+## 15. FINAL QUALITY GATE
+
+Before declaring the project complete, verify:
+
+1. Exactly 50 synthetic forms exist.
+2. Each form has its supporting synthetic documents.
+3. All 26 columns are present and in the correct order.
+4. Excel contains 50 records.
+5. Aadhaar values are masked in displayed outputs.
+6. No actual personal information has been used.
+7. OCR accuracy is measured against ground truth.
+8. Every failed validation is reported.
+9. No uncertain value is silently guessed.
+10. Human corrections are auditable.
+11. Excel generation works.
+12. Exception report generation works.
+13. At least 10 RAG questions work against the actual database.
+14. SQL-derived answers match expected results.
+15. The backend runs successfully.
+16. The frontend connects to the backend.
+17. Docker deployment works.
+18. The prototype operates without external AI services.
+19. No outbound network dependency is required during normal production operation.
+20. All six primary submission deliverables are available.
+# 16. FIVE NON-NEGOTIABLE DEMONSTRATION PRIORITIES
+
+The solution must explicitly demonstrate the following five capabilities. These are mandatory priorities, not optional architectural recommendations.
+
+## PRIORITY 1: ACTUAL 50-FORM PROCESSING WITH GROUND TRUTH
+
+**Objective:** Prove the accuracy and reliability of the OCR and document extraction pipeline using real processing of 50 fabricated document sets.
+
+Implementation requirements:
+
+1. Generate 50 unique synthetic trainee records.
+2. Generate a corresponding refresher form for each trainee.
+3. Generate corresponding synthetic Aadhaar-style and driving licence-style documents.
+4. Introduce realistic variations, including handwriting, rotation, blur, noise, missing information and inconsistent fields.
+5. Create a separate ground-truth dataset containing the correct values for every field in every record.
+6. Keep ground truth isolated from the OCR and extraction pipeline to avoid test-data leakage.
+7. Process the documents through the actual OCR engine and extraction pipeline.
+8. Compare extracted results against ground truth automatically.
+9. Generate a field-level accuracy report.
+10. Generate a consolidated accuracy dashboard.
+
+Measure:
+
+- Character Error Rate (CER).
+- Word Error Rate (WER).
+- Field-level exact-match accuracy.
+- Extraction precision, recall and F1 score where applicable.
+- Accuracy by document type.
+- Accuracy by image quality.
+- Accuracy for handwritten versus printed fields.
+- Accuracy for critical fields such as name, date of birth, Aadhaar and driving licence number.
+- False acceptance and false rejection rates.
+- Exception detection recall.
+
+Report actual results. Do not present expected or simulated accuracy as measured accuracy.
+
+Show examples of:
+- Correctly extracted records.
+- Incorrectly extracted records.
+- Records where OCR confidence was misleading.
+- Records correctly sent to human review.
+- Records corrected by a human reviewer.
+
+Deliverable: A downloadable ground-truth comparison report and an accuracy dashboard for all 50 records.
+
+## PRIORITY 2: FUNCTIONAL RAG + SQL AGAINST POSTGRESQL
+
+**Objective:** Demonstrate a working natural-language intelligence layer over the actual 50 trainee records.
+
+This is the highest-weighted individual evaluation category, worth 20 points. It must receive substantial implementation and testing effort.
+
+Do not build a chatbot that merely returns generic AI-generated answers.
+
+Build a hybrid question-answering architecture.
+
+### Structured information
+
+PostgreSQL must be the source of truth for structured trainee information.
+
+Use deterministic SQL queries for:
+- Counts.
+- Aggregations.
+- Filtering.
+- Date calculations.
+- Comparison of training centres.
+- Duplicate detection.
+- Missing-document analysis.
+- Licence expiry analysis.
+- eKYC status reporting.
+
+### Semantic information
+
+Use a local embedding model and vector database to retrieve:
+- Supporting document information.
+- Extracted text.
+- Document-specific references.
+- Internal SOPs.
+- Training guidelines.
+- Government circulars.
+- Knowledge-base information.
+
+### Natural-language interface
+
+Use a locally hosted LLM to:
+1. Interpret the user's question.
+2. Identify whether it needs structured SQL, semantic retrieval or both.
+3. Generate a validated query plan.
+4. Retrieve authorised information.
+5. Compose a concise answer.
+6. Attach supporting references.
+7. Indicate when information is unavailable.
+
+### Mandatory working test questions
+
+Implement and test at least 15 questions, including:
+
+1. How many trainees are registered at each training centre?
+2. How many have licences expiring within 90 days?
+3. Which trainees have already expired licences?
+4. Which forms failed eKYC and why?
+5. How many forms are pending human verification?
+6. Which location has the highest number of incomplete documents?
+7. What is the total number of verified trainees?
+8. What is the average reported annual income by location?
+9. Which trainees have missing driving licence documents?
+10. Which records have conflicting dates of birth?
+11. Compare two training centres based on document completeness.
+12. How many trainees have missing contact numbers?
+13. Which records have duplicate document identifiers?
+14. What percentage of the 50 forms passed the configured validation checks?
+15. Show all unresolved exceptions for a particular training centre.
+
+For each question, define:
+- Expected answer.
+- Actual system answer.
+- SQL query or retrieval operation used.
+- Supporting records.
+- Validation of the answer against ground truth.
+
+Never let the LLM independently calculate critical figures when SQL can calculate them reliably.
+
+Implement safeguards against SQL injection, unauthorised queries, cross-department information leakage and hallucinated answers.
+
+**Deliverable:** A working private AI chat interface connected to the actual prototype database, with at least 15 tested questions and their verified answers.
+
+## PRIORITY 3: HUMAN-IN-THE-LOOP EXCEPTION HANDLING
+
+**Objective:** Demonstrate responsible AI and operational readiness.
+
+The system must not pretend that every document can be read perfectly.
+
+Build a complete human-verification workflow.
+
+### Exception types
+
+Include:
+- Unreadable handwriting.
+- Low OCR confidence.
+- Missing Aadhaar document.
+- Missing driving licence.
+- Name mismatch.
+- Date-of-birth mismatch.
+- Invalid Aadhaar checksum.
+- Invalid licence format.
+- Expired licence.
+- Licence expiring within 90 days.
+- Duplicate trainee record.
+- Missing or conflicting data.
+- Invalid contact number.
+- Missing required fields.
+- Supporting document inconsistencies.
+
+### Reviewer experience
+
+The reviewer should be able to:
+
+1. View the original document.
+2. View the extracted value.
+3. View confidence scores.
+4. Compare values across documents.
+5. Understand the reason for the exception.
+6. Edit incorrect values.
+7. Approve or reject the correction.
+8. Request reprocessing.
+9. View the updated eKYC status.
+10. Generate a corrected Excel workbook.
+
+### Auditability
+
+Maintain:
+- Original OCR extraction.
+- Original confidence score.
+- Original extracted value.
+- Corrected value.
+- Reviewer identity.
+- Timestamp.
+- Correction reason.
+- Final validation result.
+
+Never silently overwrite the original OCR output.
+
+**Deliverable:** A working exception-review dashboard showing an end-to-end correction workflow.
+
+## PRIORITY 4: OFFLINE DEPLOYMENT WITH NETWORK EGRESS BLOCKED
+
+**Objective:** Prove that the solution can operate as a private AI system without external AI APIs, external document services or normal production internet connectivity.
+
+This is a core product requirement of DB Skills.
+
+### Architecture requirements
+
+Deploy:
+- FastAPI backend.
+- React frontend.
+- PostgreSQL.
+- Redis.
+- Background workers.
+- Local OCR engines.
+- Local embedding models.
+- Locally hosted LLM.
+- Private file storage.
+- Vector search.
+- Monitoring services.
+
+Use Docker Compose for the prototype.
+
+Use a configurable offline production deployment architecture.
+
+### Security demonstration
+
+Implement and demonstrate:
+
+1. Network egress restrictions.
+2. No external AI API dependencies.
+3. No external document uploads.
+4. Local model inference.
+5. Local document processing.
+6. Encrypted storage.
+7. Access-controlled APIs.
+8. Masked Aadhaar display.
+9. Audit logs.
+10. Backup and recovery.
+11. Controlled offline software updates.
+12. Configurable data retention and deletion.
+
+### Proof of offline operation
+
+Create an OFFLINE_TEST.md document.
+
+Include:
+
+- Network architecture.
+- Container network configuration.
+- Outbound connection restrictions.
+- Dependency inventory.
+- Local model inventory.
+- Test procedure with internet connectivity disabled.
+- Actual test results.
+- Evidence of successful document processing while offline.
+- Evidence of successful RAG and SQL queries while offline.
+- Evidence that external requests are blocked.
+
+Use an appropriate restricted Docker network and operating-system firewall rules.
+
+Do not claim that an application is air-gapped merely because it does not intentionally call external APIs.
+
+Explain the distinction between:
+- Private network.
+- Internet-disconnected environment.
+- Physically air-gapped environment.
+
+**Deliverable:** A runnable offline deployment package and a documented offline-operation test.
+
+## PRIORITY 5: ARCHITECTURE THAT SCALES TO 500 FORMS PER DAY
+
+**Objective:** Demonstrate that the prototype is designed as an operational product, not merely a single-machine demonstration.
+
+The test prototype must process 50 forms, but its architecture must support 500 forms per day across 10 training centres.
+
+### Scaling requirements
+
+Design for:
+- 500 forms per day.
+- Approximately 63 forms per hour over an eight-hour shift.
+- 10 training centres.
+- 10–20 concurrent users as an initial design target.
+- Bulk document uploads.
+- Parallel OCR processing.
+- Queued background jobs.
+- Multiple worker processes.
+- Centralised structured data.
+- Training-centre access restrictions.
+- Concurrent human verification.
+
+### Technical implementation
+
+Use:
+- FastAPI for APIs.
+- Redis for job queuing and coordination.
+- Celery or a suitable alternative for asynchronous processing.
+- PostgreSQL for transactional records.
+- MinIO or private NAS for documents.
+- Local GPU inference where justified.
+- Batch processing.
+- Idempotency keys.
+- Retry mechanisms.
+- Dead-letter handling.
+- Monitoring and alerting.
+
+Prevent duplicate processing when jobs are retried.
+
+Separate OCR workloads from LLM inference workloads so that a large language model does not unnecessarily block document processing.
+
+### Performance testing
+
+Create a load-test plan for:
+- 50 forms in a single batch.
+- 100 forms.
+- 250 forms.
+- 500 forms.
+
+Measure:
+- Total processing time.
+- Average processing time per form.
+- Throughput.
+- Queue waiting time.
+- CPU utilisation.
+- GPU utilisation.
+- RAM usage.
+- Storage requirements.
+- Failed jobs.
+- Retry rates.
+- Concurrent user experience.
+
+Do not fabricate benchmark data.
+
+If the available hardware cannot execute a true 500-document test, identify the limitation clearly and demonstrate the scaling architecture using a smaller measured test plus documented capacity projections.
+
+**Deliverable:** Performance benchmark report and a practical hardware-sizing recommendation for the expected workload.
+
+---
+
+# 17. ARCHITECTURAL PRINCIPLES: USE AI WHERE IT ADDS VALUE, NOT EVERYWHERE
+
+The product must use a hybrid deterministic and AI-driven architecture.
+
+Do not use an LLM for every operation.
+
+Implement the following division of responsibilities:
+
+| Function | Preferred implementation | Reason |
+|---|---|---|
+| Image cleaning | OpenCV | Deterministic image processing |
+| Text recognition | PaddleOCR / selected local OCR engine | Efficient document extraction |
+| Layout and table extraction | Docling / specialised parsers | Structured document understanding |
+| Data normalisation | Python | Predictable transformation |
+| Format validation | Python and Pydantic | Deterministic rules |
+| Aadhaar checksum | Verhoeff algorithm | Mathematical validation |
+| Cross-document checks | Python rules engine | Explainability |
+| Duplicate detection | PostgreSQL and deterministic matching | Reliable record comparison |
+| Exact calculations | PostgreSQL SQL | Accurate aggregations |
+| Semantic search | Local embeddings + vector search | Meaning-based retrieval |
+| Natural-language understanding | Local LLM | Flexible question interpretation |
+| Answer generation | Local LLM with retrieved evidence | Readable responses |
+| Excel generation | OpenPyXL / Pandas | Controlled structured output |
+| Exception routing | Python workflow engine | Auditable decisions |
+| Human approval | React + FastAPI | Human accountability |
+
+The LLM must not:
+- Invent missing document values.
+- Make official identity-authentication claims.
+- Independently approve sensitive identity records.
+- Override failed deterministic validation.
+- Generate unsupported numbers.
+- Access records outside user permissions.
+
+Use confidence scores as routing signals, not as proof of correctness.
+
+Separate OCR confidence, extraction confidence and validation status.
+
+---
+
+# 18. POSITION THE PRODUCT AS DB SKILLS' PRIVATE AI PLATFORM
+
+Do not present the solution as simply an OCR application that converts forms into Excel.
+
+Position it as:
+
+**DB Skills Private AI and Document Intelligence Platform**
+
+The trainee-document-processing workflow is the first production-grade vertical use case and the foundation for the wider organisation-specific AI environment.
+
+The architecture should be extensible to other business workflows.
+
+### Product expansion roadmap
+
+Design the platform with the following future modules in mind:
+
+**A. Government Document Intelligence**
+- Driving licences.
+- Training certificates.
+- Government identity documents, subject to lawful processing.
+- Applications.
+- Notifications.
+- Circulars.
+- Other government records.
+
+**B. Enterprise Knowledge Management**
+- Company policies.
+- SOPs.
+- Training manuals.
+- Government guidelines.
+- Project reports.
+- Internal databases.
+- Historical records.
+
+**C. Private AI Search and RAG**
+- Natural-language search.
+- Department-level knowledge retrieval.
+- Search with citations.
+- Document comparisons.
+- Policy question answering.
+
+**D. Automated Reporting**
+- Excel.
+- PDF reports.
+- Operational dashboards.
+- Training-centre comparisons.
+- Performance reports.
+- Exception reports.
+
+**E. Private AI Chat**
+- Organisational AI assistant.
+- Role-based chat.
+- Document summarisation.
+- Question answering.
+- Search history.
+- Audit trails.
+
+**F. Extensible Workflow Engine**
+- Additional document types.
+- Additional validation rules.
+- New AI agents where justified.
+- Additional business processes.
+- Configurable client-specific deployments.
+
+Build reusable components, not one-off integrations.
+
+Separate the core platform from the trainee-document workflow so that additional document-processing products can be added without rewriting the architecture.
+
+---
+
+# 19. CHIEF SOLUTION OFFICER-LEVEL DECISION DOCUMENTATION
+
+The final submission must demonstrate architecture leadership, commercial judgement and product thinking.
+
+For every significant technology decision, document:
+
+1. What problem it solves.
+2. Why the chosen technology is appropriate.
+3. Alternatives considered.
+4. Trade-offs.
+5. Performance implications.
+6. Security implications.
+7. Licensing considerations.
+8. Operational complexity.
+9. Infrastructure and hardware implications.
+10. Cost implications.
+
+Include comparisons where relevant:
+
+- PaddleOCR versus Tesseract versus EasyOCR.
+- Docling versus alternative PDF parsers.
+- Ollama versus vLLM.
+- Qwen versus Llama versus Mistral.
+- Qdrant versus pgvector.
+- Celery versus alternative task queues.
+- MinIO versus NAS.
+- PostgreSQL versus separate vector database architecture.
+- CPU versus GPU inference.
+- Single-server deployment versus distributed deployment.
+
+Do not choose technologies just because they are popular or mentioned in the assignment.
+
+Explain why the selected architecture represents the best trade-off between cost, privacy, quality, maintainability and extensibility for DB Skills.
+
+Provide an initial hardware estimate, but distinguish tested requirements from projected production requirements.
+
+---
+
+# 20. COMMERCIAL AND OPERATIONAL PRODUCT METRICS
+
+Add an operational dashboard measuring:
+
+- Total forms submitted.
+- Forms processed.
+- Verified records.
+- Pending review.
+- Failed records.
+- Average OCR accuracy.
+- Extraction accuracy.
+- Human correction rate.
+- Average processing time.
+- Cost per form.
+- Processing throughput.
+- Queue backlog.
+- System availability.
+- Model inference latency.
+
+Calculate cost per form using an explicit breakdown:
+
+- Hardware depreciation or amortisation.
+- Electricity.
+- Storage.
+- Software licensing, where applicable.
+- Maintenance.
+- Human review time.
+- Infrastructure operations.
+
+Show both:
+1. Initial prototype cost per form.
+2. Projected production cost per form at 500 forms/day.
+
+Do not assume that open-source software means zero operational cost.
+
+Identify which costs are fixed and which scale with volume.
+
+---
+
+# 21. FINAL INTERVIEW PRESENTATION STRATEGY
+
+Prepare the deliverables to support a Chief Solution Officer interview, not just a developer demonstration.
+
+The product should tell one coherent story:
+
+**Problem → Architecture → Working Product → Measured Results → Scalability → Security → Commercial Opportunity.**
+
+Prepare a presentation and demonstration following this sequence:
+
+1. The business problem and operational inefficiency.
+2. The overall DB Skills Private AI platform vision.
+3. The proposed end-to-end architecture.
+4. The synthetic 50-form dataset and ground-truth methodology.
+5. Live document ingestion and OCR.
+6. Cross-document verification.
+7. Human-in-the-loop exception management.
+8. Excel and exception report generation.
+9. Live RAG + SQL question answering.
+10. Offline deployment and security demonstration.
+11. Performance and scaling to 500 documents.
+12. Commercial cost and future product roadmap.
+
+Keep the live demonstration focused and within five minutes.
+
+Prepare a separate detailed technical walkthrough for the interview panel.
+
+### Prepare answers to likely challenges
+
+Explain clearly:
+
+- Why did you select this OCR engine?
+- What happens when handwriting cannot be read?
+- How do you know your extraction is accurate?
+- How do you prevent hallucination?
+- Why are SQL and RAG both needed?
+- How do you enforce department-level permissions?
+- How do you ensure nothing leaves the premises?
+- How would you handle 500 documents in one day?
+- What GPU would you recommend, and why?
+- What would you build in the first 90 days?
+- What would you defer until month 9?
+- How would you prepare for month 12 go-to-market?
+- What are the main operational risks?
+- How would you lead and train three interns?
+- How would you turn the prototype into a commercially deployable private AI platform?
+
+### Final leadership positioning
+
+The final solution must demonstrate that the Chief Solution Officer is responsible for:
+
+- Defining the architecture.
+- Making technology choices.
+- Delivering the first working product.
+- Establishing AI quality standards.
+- Building a secure private AI environment.
+- Directing engineering execution.
+- Managing hardware and infrastructure costs.
+- Creating reusable platform capabilities.
+- Establishing operational processes.
+- Preparing for commercial deployment.
+
+The goal is to demonstrate ownership of the complete solution, from the trainee's paper form to a validated business record, and from that first use case to DB Skills' wider Private AI platform.
+
+---
+
+# 22. FINAL ACCEPTANCE GATE: DELIVER A COMPLETE WORKING PRODUCT
+
+Before completing the assignment, verify all of the following.
+
+| Priority | Acceptance criterion | Evidence required |
+|---|---|---|
+| P1 | 50 synthetic document sets processed | Processing results |
+| P1 | Separate ground-truth dataset | Ground-truth file |
+| P1 | Actual OCR accuracy measured | Accuracy report |
+| P2 | PostgreSQL-backed RAG + SQL | Working chat |
+| P2 | Minimum 15 questions tested | Query evaluation report |
+| P3 | Human-review workflow | Working dashboard |
+| P3 | Corrections recorded and audited | Audit history |
+| P4 | Offline application operation | Offline test evidence |
+| P4 | External requests blocked in test environment | Network security test |
+| P5 | 500-form scaling architecture | Architecture and load-test report |
+| All | Exact 26-column Excel | Downloadable workbook |
+| All | Exception report | Downloadable report |
+| All | One-page workflow | Architecture/workflow diagram |
+| All | Two-page approach note | PDF or DOCX |
+| All | Working full-stack prototype | Source code and run instructions |
+| All | Demo | Recording or walkthrough script |
+
+Do not mark a feature complete merely because its code or UI has been generated. Run it and verify the actual result.
+
+If a requirement cannot be completed because of missing hardware, unavailable dependencies or tool limitations, clearly identify the blocker and supply the best demonstrable alternative.
+
+**ULTIMATE OBJECTIVE: Build an integrated, working, measurable and secure Private AI and Document Intelligence product that scores strongly against DB Skills' 100-point evaluation framework and demonstrates the technical, strategic and commercial judgement expected of its Chief Solution Officer.**
+**IMPORTANT EXECUTION INSTRUCTION**
+
+Build and test the actual application. Do not stop at architecture diagrams, pseudocode, generated source-code snippets or a static UI.
+
+Where an external tool, hardware resource or service is unavailable, implement the best functional local alternative and explicitly document the limitation.
+
+Do not fabricate successful test results, OCR accuracy, processing times, cost savings or regulatory certification.
+
+The final outcome must be a credible, demonstrable Private AI and Document Intelligence prototype that DB Skills could realistically evolve into its proposed 12-month platform."   
