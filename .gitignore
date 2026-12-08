@@ -6,15 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
-data/
-server/data/
 .cache/
 .venv/
-.ocr_sidecar/
+.ocr_sidecar/.venv/
+.ocr_sidecar/.installed*
 .aistudio/
 __pycache__/
 *.pyc
-*.db
 *.db-wal
 *.db-shm
-*.sqlite*
