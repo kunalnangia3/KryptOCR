@@ -20,12 +20,15 @@ import platform
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -221,10 +224,25 @@ def ensure_directories() -> None:
 
 def ensure_node_dependencies(rebuild: bool = False) -> None:
     if not shutil.which("node") or not shutil.which("npm"):
-        raise RuntimeError("Node.js and npm are required to start the platform.")
-    if not (ROOT / "node_modules").exists():
-        log("node_modules not found — installing dependencies automatically...")
-        run_step([NPM, "install"])
+        raise RuntimeError("Node.js 20+ and npm are required to start the platform (https://nodejs.org).")
+    marker = ROOT / "node_modules" / ".start-ok"
+    pkg_json = ROOT / "package.json"
+    need_install = not marker.exists() or (pkg_json.exists() and pkg_json.stat().st_mtime > marker.stat().st_mtime)
+    if need_install:
+        if (ROOT / "node_modules").exists() and not marker.exists():
+            log("Removing partial/stale node_modules...")
+            shutil.rmtree(ROOT / "node_modules", ignore_errors=True)
+        log("Installing Node dependencies (prebuilt binaries)...")
+        try:
+            run_step([NPM, "install", "--no-audit", "--no-fund", "--ignore-scripts"])
+        except subprocess.CalledProcessError:
+            log("Retrying npm install with --legacy-peer-deps...")
+            run_step([NPM, "install", "--no-audit", "--no-fund", "--ignore-scripts", "--legacy-peer-deps"])
+        check_native = ROOT / "scripts" / "check-native.cjs"
+        if check_native.exists():
+            run_step(["node", str(check_native)])
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok\n", encoding="utf-8")
     if rebuild or not (ROOT / "dist" / "index.html").exists():
         log("Building production frontend bundle (dist/)...")
         run_step([NPM, "run", "build"])
@@ -300,39 +318,55 @@ def setup_python_ocr_sidecar(env: dict[str, str], include_all_engines: bool = Fa
     )
 
 
-def setup_cloudflare_tunnel(port: int) -> subprocess.Popen | None:
-    """Automatically downloads and runs cloudflared tunnel to expose local port to public internet."""
+def setup_cloudflare_tunnel(port: int, open_browser: bool = False) -> subprocess.Popen | None:
+    """Automatically downloads and runs cloudflared Quick Tunnel to expose local port via HTTPS."""
     cf_bin = shutil.which("cloudflared")
     if not cf_bin:
         local_cf = CACHE_DIR / ("cloudflared.exe" if os.name == "nt" else "cloudflared")
         if not local_cf.exists():
-            log("Downloading cloudflared binary for public tunnel...")
+            log("Downloading cloudflared binary for Cloudflare Quick Tunnel...")
             system = platform.system().lower()
             machine = platform.machine().lower()
-            arch = "amd64" if "x86_64" in machine or "amd64" in machine else "arm64" if "arm" in machine or "aarch64" in machine else "amd64"
+            arch = "arm64" if ("arm" in machine or "aarch64" in machine) else "amd64"
+            is_macos_tgz = False
             if system == "linux":
                 url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{arch}"
             elif system == "darwin":
-                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-{arch}"
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-{arch}.tgz"
+                is_macos_tgz = True
             elif system == "windows":
                 url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
             else:
                 url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
-            
+
             try:
-                urllib.request.urlretrieve(url, str(local_cf))
-                local_cf.chmod(0o755)
+                if is_macos_tgz:
+                    tgz_path = CACHE_DIR / "cloudflared-darwin.tgz"
+                    urllib.request.urlretrieve(url, str(tgz_path))
+                    with tarfile.open(tgz_path, "r:gz") as tf:
+                        member = next((m for m in tf.getmembers() if m.name.endswith("cloudflared")), None)
+                        if not member:
+                            raise RuntimeError("cloudflared binary missing from macOS .tgz archive")
+                        extracted = tf.extractfile(member)
+                        if not extracted:
+                            raise RuntimeError("Unable to read cloudflared from macOS .tgz archive")
+                        local_cf.write_bytes(extracted.read())
+                    tgz_path.unlink(missing_ok=True)
+                else:
+                    urllib.request.urlretrieve(url, str(local_cf))
+                if os.name != "nt":
+                    local_cf.chmod(0o755)
                 cf_bin = str(local_cf)
                 log(f"Successfully downloaded cloudflared to {local_cf}")
             except Exception as exc:
-                log(f"Could not download cloudflared automatically ({exc}). Skipping tunnel.")
+                log(f"Could not download cloudflared automatically ({exc}). Continuing on localhost only.")
                 return None
         else:
             cf_bin = str(local_cf)
 
-    log(f"Starting Cloudflare public tunnel on port {port}...")
+    log(f"Starting Cloudflare Quick Tunnel for http://127.0.0.1:{port} ...")
     proc = subprocess.Popen(
-        [cf_bin, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+        [cf_bin, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -341,6 +375,7 @@ def setup_cloudflare_tunnel(port: int) -> subprocess.Popen | None:
 
     url_pattern = re.compile(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com")
     log_path = CACHE_DIR / "cloudflared.log"
+    url_file = CACHE_DIR / "tunnel_url.txt"
 
     def monitor_tunnel(p: subprocess.Popen):
         if not p.stdout:
@@ -353,9 +388,20 @@ def setup_cloudflare_tunnel(port: int) -> subprocess.Popen | None:
                 match = url_pattern.search(line)
                 if match and not announced:
                     announced = True
-                    print("\n" + "=" * 70, flush=True)
-                    print(f"KRYPTOCR CLOUDFLARE PUBLIC TUNNEL ACTIVE: {match.group(0)}", flush=True)
-                    print("=" * 70 + "\n", flush=True)
+                    tunnel_url = match.group(0)
+                    try:
+                        url_file.write_text(tunnel_url + "\n", encoding="utf-8")
+                    except Exception:
+                        pass
+                    print("\n" + "=" * 72, flush=True)
+                    print(f"KRYPTOCR CLOUDFLARE PUBLIC TUNNEL ACTIVE: {tunnel_url}", flush=True)
+                    print(f"LOCAL SERVER: http://localhost:{port}", flush=True)
+                    print("=" * 72 + "\n", flush=True)
+                    if open_browser:
+                        try:
+                            webbrowser.open(tunnel_url)
+                        except Exception:
+                            pass
 
     threading.Thread(target=monitor_tunnel, args=(proc,), daemon=True).start()
     return proc
@@ -402,14 +448,22 @@ def run_self_verification(base_url: str) -> int:
     return 0 if suite["failedTests"] == 0 else 1
 
 
+def is_port_in_use(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KryptOCR Private AI — Single-Command Python Starter & Tunnel")
+    parser = argparse.ArgumentParser(description="KryptOCR Private AI — Single-Command Starter & Cloudflare Tunnel")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "3000")), help="HTTP port (default 3000)")
-    parser.add_argument("--offline", action="store_true", help="Enforce DISABLE_EXTERNAL_AI=true offline mode")
+    parser.add_argument("--offline", action="store_true", help="Enforce DISABLE_EXTERNAL_AI=true offline mode (disables tunnel)")
     parser.add_argument("--rebuild", action="store_true", help="Force Vite frontend rebuild before start")
     parser.add_argument("--with-python-ocr", action="store_true", help="Auto-install & launch local PaddleOCR/EasyOCR/docTR sidecar (:8001)")
     parser.add_argument("--with-all-ocr", action="store_true", help="Also install extended Surya, Marker/olmOCR & Kraken handlers inside :8001 sidecar")
-    parser.add_argument("--tunnel", action="store_true", help="Automatically download and expose public Cloudflare Tunnel URL")
+    parser.add_argument("--tunnel", action="store_true", help="Start public Cloudflare Quick Tunnel (enabled by default)")
+    parser.add_argument("--no-tunnel", action="store_true", help="Run on localhost only without Cloudflare Quick Tunnel")
+    parser.add_argument("--open", action="store_true", help="Automatically open KryptOCR in the default web browser once ready")
     parser.add_argument("--verify", action="store_true", help="Start server, execute 6-test verification suite, then exit")
     parser.add_argument("--dev", action="store_true", help="Run Vite HMR dev middleware instead of built dist/")
     parser.add_argument("--docker", action="store_true", help="Launch offline Docker Compose bundle if Docker is available")
@@ -430,6 +484,10 @@ def main() -> int:
     ensure_directories()
     ensure_node_dependencies(rebuild=args.rebuild)
 
+    if is_port_in_use(args.port):
+        log(f"ERROR: Port {args.port} is already in use. Stop the existing server or pass --port <port>.")
+        return 1
+
     env = os.environ.copy()
     env["PORT"] = str(args.port)
     if not args.dev and (ROOT / "dist" / "index.html").exists():
@@ -437,6 +495,8 @@ def main() -> int:
     if args.offline:
         env["DISABLE_EXTERNAL_AI"] = "true"
         log("Offline guard active: DISABLE_EXTERNAL_AI=true")
+
+    use_tunnel = args.tunnel or (not args.no_tunnel and not args.offline and not args.verify)
 
     children: list[subprocess.Popen] = []
 
@@ -480,8 +540,8 @@ def main() -> int:
         children.append(node_proc)
 
         base_url = f"http://127.0.0.1:{args.port}"
-        if args.tunnel:
-            tunnel_proc = setup_cloudflare_tunnel(args.port)
+        if use_tunnel:
+            tunnel_proc = setup_cloudflare_tunnel(args.port, open_browser=args.open)
             if tunnel_proc:
                 children.append(tunnel_proc)
 
@@ -494,6 +554,11 @@ def main() -> int:
         log(f"READY! App UI: http://localhost:{args.port} | API Docs: http://localhost:{args.port}/api/docs")
         log(f"Cloudflare App Zip: http://localhost:{args.port}/api/export/cloudflare-bundle")
         log(f"Health: {json.dumps(health)}")
+        if args.open and not use_tunnel:
+            try:
+                webbrowser.open(f"http://localhost:{args.port}")
+            except Exception:
+                pass
         log("Press Ctrl+C to stop.")
         return node_proc.wait()
     finally:

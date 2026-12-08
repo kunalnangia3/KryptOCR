@@ -12,6 +12,8 @@ server/data/
 .venv/
 .ocr_sidecar/
 .aistudio/
+__pycache__/
+*.pyc
 *.db
 *.db-wal
 *.db-shm
